@@ -7,8 +7,10 @@
 У каждого общего компонента своя папка в `packages/ui/src/components/` с именем
 в kebab-case. Файл и история называются по имени компонента, например
 `button/Button.tsx` и `button/Button.stories.tsx`. Кнопка доступна по пути
+<<<<<<< HEAD
 `@packages/ui/components`.
 Каталог запускается через `pnpm dev:storybook` и собирается через `pnpm build:storybook`.
+Как брать компоненты в `apps/web` и куда класть новые — в [UI-ките](ui-kit.md).
 
 ## Правила
 

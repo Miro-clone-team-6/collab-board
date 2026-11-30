@@ -1,12 +1,12 @@
+import { Avatar, AvatarFallback } from "@packages/ui/components";
 import type { User } from "../model/types";
 
 export function UserAvatar({ user }: { user: User }) {
   return (
-    <span
-      title={user.name}
-      className="inline-flex size-9 items-center justify-center rounded-full border text-sm font-semibold"
-    >
-      {user.name.charAt(0)}
-    </span>
+    <Avatar title={user.name} className="bg-primary after:border-transparent">
+      <AvatarFallback className="bg-primary text-sm font-semibold text-primary-foreground">
+        {user.name.charAt(0)}
+      </AvatarFallback>
+    </Avatar>
   );
 }

@@ -46,7 +46,7 @@ pnpm db:migrate        # prisma migrate dev
 - [Что строим](docs/product.md)
 - [Границы приложений и правила зависимостей](docs/architecture.md)
 - [Архитектурные решения](docs/decisions/README.md)
-- [Frontend: FSD, Next.js, стили](docs/frontend/README.md)
+- [Frontend: FSD, Next.js, стили, UI-кит](docs/frontend/README.md)
 - [Backend: NestJS и Prisma](docs/backend/README.md)
 - [Ветки, коммиты и PR](docs/pull-request.md)
 - [Code review](docs/review.md)

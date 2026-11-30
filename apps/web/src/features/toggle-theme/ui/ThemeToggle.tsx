@@ -11,7 +11,7 @@ export function ThemeToggle() {
 
   // Тема известна только на клиенте: до монтирования рисуем заглушку того же размера.
   if (!isMounted) {
-    return <span className="inline-block size-9" />;
+    return <span className="inline-block size-8" />;
   }
 
   const isDark = resolvedTheme === "dark";
@@ -21,7 +21,7 @@ export function ThemeToggle() {
       variant="outline"
       onClick={() => setTheme(isDark ? "light" : "dark")}
       aria-label={isDark ? "Включить светлую тему" : "Включить тёмную тему"}
-      size="icon-lg"
+      size="icon"
     >
       {isDark ? <Sun className="size-4" /> : <Moon className="size-4" />}
     </Button>
