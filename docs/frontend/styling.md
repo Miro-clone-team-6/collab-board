@@ -7,8 +7,8 @@
 У каждого общего компонента своя папка в `packages/ui/src/components/` с именем
 в kebab-case. Файл и история называются по имени компонента, например
 `button/Button.tsx` и `button/Button.stories.tsx`. Кнопка доступна по пути
-`@packages/ui/components/button`.
-Каталог запускается через `pnpm dev:ui-kit` и собирается через `pnpm build:ui-kit`.
+`@packages/ui/components`.
+Каталог запускается через `pnpm dev:storybook` и собирается через `pnpm build:storybook`.
 
 ## Правила
 

@@ -6,8 +6,7 @@
   "exports": {
     "./globals.css": "./src/styles/globals.css",
     "./postcss.config": "./postcss.config.mjs",
-    "./components/button": "./src/components/button/Button.tsx",
-    "./components/*": "./src/components/*.tsx"
+    "./components": "./src/components/index.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit"

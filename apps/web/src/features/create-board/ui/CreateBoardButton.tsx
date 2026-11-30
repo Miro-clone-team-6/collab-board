@@ -1,6 +1,6 @@
 "use client";
 
-import { Button } from "@packages/ui/components/button";
+import { Button } from "@packages/ui/components";
 import { Plus } from "lucide-react";
 
 export function CreateBoardButton() {
