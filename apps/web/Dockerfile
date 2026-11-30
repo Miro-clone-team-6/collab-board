@@ -12,7 +12,7 @@ RUN turbo prune web --docker --out-dir=/pruned
 
 # --- ЭТАП 2: установка зависимостей ---
 FROM base AS dependencies
-# Отключаем Git-хуки
+# Отключаем установку Git-хуков
 ENV HUSKY=0
 
 # Манифесты отдельно от исходников для кеширования зависимостей
