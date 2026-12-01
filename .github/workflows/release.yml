@@ -1,4 +1,4 @@
-name: Publish prerelease images
+name: Release
 
 on:
   release:
@@ -9,7 +9,7 @@ permissions:
   packages: write
 
 jobs:
-  publish:
+  build-and-push:
     if: github.event.release.prerelease
     runs-on: ubuntu-24.04
     env:
@@ -18,35 +18,37 @@ jobs:
       IMAGE_SOURCE: ${{ github.server_url }}/${{ github.repository }}
 
     steps:
-      - name: Checkout release commit
+      # Берём SHA коммита, на который указывает тег релиза.
+      - name: Checkout tag
         uses: actions/checkout@v7
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
 
-      - name: Log in to GHCR
+      - name: Docker login
         uses: docker/login-action@v4
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Set up Docker Buildx
+      - name: Set up Buildx
         uses: docker/setup-buildx-action@v4
 
-      - name: Publish web image
+      - name: Build and push web image
         id: web
         uses: docker/build-push-action@v7
         with:
           context: .
           file: apps/web/Dockerfile
           target: web
+          # Next.js использует этот адрес для проксирования запросов /api/*.
           build-args: API_INTERNAL_URL=http://api:3001
           push: true
           tags: ${{ env.IMAGE_PREFIX }}-web:${{ env.VERSION }}
           labels: org.opencontainers.image.source=${{ env.IMAGE_SOURCE }}
 
-      - name: Publish API image
+      - name: Build and push API image
         id: api
         uses: docker/build-push-action@v7
         with:
@@ -57,7 +59,7 @@ jobs:
           tags: ${{ env.IMAGE_PREFIX }}-api:${{ env.VERSION }}
           labels: org.opencontainers.image.source=${{ env.IMAGE_SOURCE }}
 
-      - name: Publish migrator image
+      - name: Build and push migrator image
         id: migrator
         uses: docker/build-push-action@v7
         with:
@@ -68,6 +70,7 @@ jobs:
           tags: ${{ env.IMAGE_PREFIX }}-migrator:${{ env.VERSION }}
           labels: org.opencontainers.image.source=${{ env.IMAGE_SOURCE }}
 
+      # Записываем digest каждого опубликованного образа для скачивания по точной ссылке.
       - name: Write release manifest
         env:
           WEB_DIGEST: ${{ steps.web.outputs.digest }}
