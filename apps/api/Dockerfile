@@ -41,8 +41,9 @@ COPY --from=prepare --chown=node:node /pruned/full/apps/api/prisma/schema/ apps/
 # Безопасный юзер
 USER node
 
-# Устанавливаем зависимости и удаляем временный store
-RUN pnpm install --frozen-lockfile --store-dir=/tmp/pnpm-store && rm -rf /tmp/pnpm-store
+# Устанавливаем зависимости и удаляем store и кэш pnpm в том же слое
+RUN pnpm install --frozen-lockfile --store-dir=/tmp/pnpm-store \
+    && rm -rf /tmp/pnpm-store "$HOME/.cache/pnpm"
 
 # --- ЭТАП 5: сборка API ---
 FROM dependencies AS build
