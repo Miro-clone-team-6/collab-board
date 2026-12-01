@@ -4,8 +4,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "storybook dev --port 6006",
-    "build": "storybook build",
+    "dev": "storybook dev --port 6006 --disable-telemetry",
+    "build": "storybook build --disable-telemetry",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
