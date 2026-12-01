@@ -1,7 +1,4 @@
 services:
-  postgres:
-    ports: !reset []
-
   web:
-    ports:
+    ports: !override
       - "127.0.0.1:${SMOKE_WEB_PORT:-13000}:3000"

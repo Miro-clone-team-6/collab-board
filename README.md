@@ -43,6 +43,18 @@ pnpm dev           # сборка зависимых пакетов, web :3000, 
 | API health | http://localhost:3001/api/v1/health |
 | Swagger UI | http://localhost:3001/docs |
 
+## Запуск всего стека в Docker
+
+```bash
+docker compose up --build -d --wait
+```
+
+Откройте http://localhost:3000. Next.js перенаправляет запросы к `/api/*`
+в NestJS внутри сети Compose. API и PostgreSQL не публикуют порты на хосте.
+
+`pnpm infra:up` запускает только PostgreSQL и публикует его порт на `127.0.0.1`
+для API и Prisma CLI, запущенных на хосте.
+
 ## Основные команды
 
 ```bash
