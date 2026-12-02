@@ -1,6 +1,12 @@
 import { cva, type VariantProps } from "class-variance-authority";
 import { cn } from "cn";
-import { type ComponentProps, cloneElement, isValidElement, type ReactElement } from "react";
+import {
+  type ComponentProps,
+  cloneElement,
+  isValidElement,
+  type ReactElement,
+  type ReactNode,
+} from "react";
 
 import { Button } from "../button/Button";
 
@@ -67,7 +73,7 @@ function SidebarGroupLabel({ className, ...props }: ComponentProps<"p">) {
 }
 
 const sidebarItemVariants = cva(
-  "inline-flex h-8 w-full items-center justify-start gap-2 rounded-lg px-2 text-sm font-medium transition-colors select-none",
+  "inline-flex h-8 w-full items-center justify-start gap-2 rounded-lg px-2 text-sm font-medium transition-colors outline-none select-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50",
   {
     variants: {
       active: {
@@ -100,12 +106,7 @@ const sidebarItemVariants = cva(
 
 type SidebarItemProps = Omit<ComponentProps<typeof Button>, "render"> &
   VariantProps<typeof sidebarItemVariants> & {
-    render?: ReactElement<{
-      className?: string;
-      children?: ComponentProps<typeof Button>["children"];
-      "data-slot"?: string;
-      "data-active"?: string;
-    }>;
+    render?: ReactElement<{ className?: string; children?: ReactNode }>;
   };
 
 function SidebarItem({
@@ -115,26 +116,36 @@ function SidebarItem({
   variant,
   render,
   children,
+  disabled,
   ...props
 }: SidebarItemProps) {
   const itemClass = cn(sidebarItemVariants({ active, appearance }), className);
 
   if (isValidElement(render)) {
-    return cloneElement(render, {
-      className: cn(itemClass, render.props.className),
-      children,
+    return cloneElement(render as ReactElement<Record<string, unknown>>, {
+      ...props,
+      className: cn(
+        itemClass,
+        disabled && "pointer-events-none opacity-50",
+        render.props.className,
+      ),
+      ...(children !== undefined ? { children } : {}),
       "data-slot": "sidebar-item",
       "data-active": active ? "true" : "false",
+      ...(active ? { "aria-current": "page" } : {}),
+      ...(disabled ? { "aria-disabled": true, tabIndex: -1 } : {}),
     });
   }
 
   return (
     <Button
-      data-slot="sidebar-item"
-      data-active={active}
       variant={variant ?? (active && appearance === "solid" ? "default" : "ghost")}
       className={itemClass}
+      disabled={disabled}
       {...props}
+      data-slot="sidebar-item"
+      data-active={active}
+      aria-current={active ? "page" : undefined}
     >
       {children}
     </Button>

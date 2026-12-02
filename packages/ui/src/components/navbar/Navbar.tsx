@@ -21,7 +21,10 @@ type NavbarSearchProps = ComponentProps<typeof Input> & {
 function NavbarSearch({ className, icon, ...props }: NavbarSearchProps) {
   return (
     <div data-slot="navbar-search" className="relative min-w-0 flex-1">
-      <span className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground">
+      <span
+        aria-hidden
+        className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground"
+      >
         {icon ?? <Search className="size-4" />}
       </span>
       <Input

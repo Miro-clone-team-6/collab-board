@@ -1,5 +1,14 @@
 import type { Preview } from "@storybook/react-vite";
+import { type ReactNode, useEffect } from "react";
 import "@packages/ui/globals.css";
+
+function ThemeClass({ theme, children }: { theme: string; children: ReactNode }) {
+  useEffect(() => {
+    document.documentElement.classList.toggle("dark", theme === "dark");
+  }, [theme]);
+
+  return children;
+}
 
 const preview: Preview = {
   globalTypes: {
@@ -17,10 +26,11 @@ const preview: Preview = {
   },
   initialGlobals: { theme: "light" },
   decorators: [
-    (Story, { globals }) => {
-      document.documentElement.classList.toggle("dark", globals.theme === "dark");
-      return Story();
-    },
+    (Story, { globals }) => (
+      <ThemeClass theme={String(globals.theme)}>
+        <Story />
+      </ThemeClass>
+    ),
   ],
   parameters: {
     backgrounds: { disable: true },

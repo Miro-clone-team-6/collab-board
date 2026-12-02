@@ -145,6 +145,30 @@ export const SettingsNav: Story = {
   ),
 };
 
+export const AsLink: Story = {
+  render: () => (
+    <Sidebar className="h-64">
+      <SidebarItem
+        active
+        render={
+          <a href="#boards">
+            <LayoutGrid className="size-4" />
+            All Boards
+          </a>
+        }
+      />
+      <SidebarItem
+        render={
+          <a href="#recent">
+            <Clock className="size-4" />
+            Recent
+          </a>
+        }
+      />
+    </Sidebar>
+  ),
+};
+
 export const WithBadge: Story = {
   render: () => (
     <Sidebar className="h-64">

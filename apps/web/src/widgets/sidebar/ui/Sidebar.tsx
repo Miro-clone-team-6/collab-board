@@ -29,7 +29,7 @@ export function Sidebar() {
   const pathname = usePathname();
 
   return (
-    <SidebarRoot>
+    <SidebarRoot aria-label="Основная навигация">
       <SidebarHeader>
         <SidebarBrand>
           <Link href="/" className="flex items-center gap-2">

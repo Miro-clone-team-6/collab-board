@@ -10,13 +10,11 @@ export function Navbar() {
 
   return (
     <NavbarRoot>
-      <NavbarSearch placeholder="Поиск досок, карточек, тегов..." disabled />
+      <NavbarSearch aria-label="Поиск" placeholder="Поиск досок, карточек, тегов..." disabled />
       <NavbarActions>
-        <span className="relative">
-          <Button variant="ghost" size="icon" aria-label="Уведомления" disabled>
-            <Bell className="size-4" />
-          </Button>
-        </span>
+        <Button variant="ghost" size="icon" aria-label="Уведомления" disabled>
+          <Bell className="size-4" />
+        </Button>
         <Button variant="ghost" size="icon" aria-label="Справка" disabled>
           <CircleHelp className="size-4" />
         </Button>
