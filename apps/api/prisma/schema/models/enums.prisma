@@ -1,0 +1,14 @@
+enum WorkspaceRole {
+  owner
+  editor
+  viewer
+
+  @@map("workspace_role")
+}
+
+enum BoardRole {
+  editor
+  viewer
+
+  @@map("board_role")
+}

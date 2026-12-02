@@ -1,0 +1,154 @@
+// CollabBoard — аутентификация, пространства, доски, доступ
+// Вставить целиком в https://dbdiagram.io/d
+// Типы указаны в терминах PostgreSQL. В Prisma uuid/varchar = String, timestamp = DateTime.
+
+// ─────────────────────────── Аутентификация ───────────────────────────
+
+Table users {
+  id            uuid      [pk]
+  email         varchar   [not null, unique]
+  name          varchar   [not null]
+  password_hash varchar   [not null, note: 'Argon2id. Никогда не отдаётся наружу']
+  avatar_url    varchar   [note: 'NULL = аватара нет']
+  created_at    timestamp [not null, default: `now()`]
+  updated_at    timestamp [not null]
+}
+
+Table refresh_sessions {
+  id         uuid      [pk]
+  user_id    uuid      [not null]
+  token_hash varchar   [not null, unique, note: 'SHA-256 от refresh-токена. Сам токен в БД не лежит']
+  user_agent varchar   [note: 'для списка активных сессий в личном кабинете']
+  ip         varchar
+  expires_at timestamp [not null]
+  revoked_at timestamp [note: 'NULL = сессия активна. Заполняется при logout и при ротации']
+  created_at timestamp [not null, default: `now()`]
+
+  indexes {
+    user_id
+    (user_id, revoked_at)
+  }
+}
+
+// ──────────────────── Пространства и базовые роли ─────────────────────
+
+Table workspaces {
+  id          uuid      [pk]
+  name        varchar   [not null]
+  owner_id    uuid      [not null, note: 'авторитетный владелец, удалить его нельзя']
+  is_personal boolean   [not null, default: false, note: 'личное пространство, создаётся при регистрации; UI пространств можно включить позже']
+  created_at  timestamp [not null, default: `now()`]
+  updated_at  timestamp [not null]
+
+  indexes {
+    owner_id
+  }
+}
+
+Table workspace_members {
+  workspace_id uuid           [not null]
+  user_id      uuid           [not null]
+  role         workspace_role [not null, note: 'базовая роль на ВСЕ доски пространства']
+  created_at   timestamp      [not null, default: `now()`]
+
+  indexes {
+    (workspace_id, user_id) [pk]
+    user_id
+  }
+}
+
+// ───────────────────────── Доски и точечный доступ ────────────────────
+
+Table boards {
+  id           uuid      [pk]
+  workspace_id uuid      [not null, note: 'доска всегда в пространстве, в том числе в личном']
+  title        varchar   [not null]
+  owner_id     uuid      [not null, note: 'кто создал. На права НЕ влияет: editor пространства может менять и удалять любую доску']
+  deleted_at   timestamp [note: 'NULL = не в корзине. Soft delete, чтобы доску можно было восстановить']
+  deleted_by   uuid      [note: 'кто отправил в корзину. Нужно, потому что editor может удалить чужую доску']
+  created_at   timestamp [not null, default: `now()`]
+  updated_at   timestamp [not null]
+
+  indexes {
+    (workspace_id, deleted_at)
+    owner_id
+  }
+}
+
+Table board_members {
+  board_id   uuid       [not null]
+  user_id    uuid       [not null]
+  role       board_role [not null, note: 'точечный грант на одну доску']
+  invite_id  uuid       [note: 'из какой ссылки пришёл доступ. NULL = выдан вручную']
+  created_at timestamp  [not null, default: `now()`]
+
+  indexes {
+    (board_id, user_id) [pk]
+    user_id
+  }
+}
+
+Table board_invites {
+  board_id   uuid       [not null]
+  id         uuid       [pk]
+  token_hash varchar    [not null, unique, note: 'в ссылке — сам токен, в БД — его хеш']
+  role       board_role [not null, note: 'какие права даёт ссылка']
+  created_by uuid       [not null]
+  expires_at timestamp  [note: 'NULL = без срока']
+  revoked_at timestamp  [note: 'NULL = ссылка жива. ТЗ требует возможность отозвать доступ']
+  created_at timestamp  [not null, default: `now()`]
+
+  indexes {
+    board_id
+  }
+}
+
+// ──────────────────────────────── Роли ────────────────────────────────
+
+// Решение от 02.12.2026: admin пока НЕ вводим. Добавить значение в enum позже
+// дешево, удалить — нет. Проверки прав писать через один слой политик,
+// а не через сравнение role === 'editor' по месту.
+Enum workspace_role {
+  owner  [note: 'всё, включая удаление пространства и передачу владения']
+  editor [note: 'создавать, переименовывать и удалять ЛЮБЫЕ доски пространства, в том числе чужие']
+  viewer [note: 'только смотреть']
+}
+
+Enum board_role {
+  editor
+  viewer
+}
+
+// ──────────────────────────────── Связи ───────────────────────────────
+
+Ref: refresh_sessions.user_id > users.id [delete: cascade]
+
+Ref: workspaces.owner_id > users.id [delete: restrict]
+Ref: workspace_members.workspace_id > workspaces.id [delete: cascade]
+Ref: workspace_members.user_id > users.id [delete: cascade]
+
+Ref: boards.workspace_id > workspaces.id [delete: cascade]
+Ref: boards.owner_id > users.id [delete: restrict]
+Ref: boards.deleted_by > users.id [delete: set null]
+
+Ref: board_members.board_id > boards.id [delete: cascade]
+Ref: board_members.user_id > users.id [delete: cascade]
+Ref: board_members.invite_id > board_invites.id [delete: set null]
+
+Ref: board_invites.board_id > boards.id [delete: cascade]
+Ref: board_invites.created_by > users.id [delete: cascade]
+
+// ─────────────────────────────── Группы ───────────────────────────────
+
+TableGroup auth {
+  users
+  refresh_sessions
+}
+
+TableGroup access {
+  workspaces
+  workspace_members
+  boards
+  board_members
+  board_invites
+}
