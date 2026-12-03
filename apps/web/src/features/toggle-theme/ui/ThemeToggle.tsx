@@ -1,8 +1,8 @@
 "use client";
 
+import { Button } from "@packages/ui/components";
 import { Moon, Sun } from "lucide-react";
 import { useTheme } from "next-themes";
-import { Button } from "@/shared/ui/button";
 import { useIsMounted } from "../lib/use-is-mounted";
 
 export function ThemeToggle() {
@@ -11,7 +11,7 @@ export function ThemeToggle() {
 
   // Тема известна только на клиенте: до монтирования рисуем заглушку того же размера.
   if (!isMounted) {
-    return <span className="inline-block size-9" />;
+    return <span className="inline-block size-8" />;
   }
 
   const isDark = resolvedTheme === "dark";
@@ -21,7 +21,7 @@ export function ThemeToggle() {
       variant="outline"
       onClick={() => setTheme(isDark ? "light" : "dark")}
       aria-label={isDark ? "Включить светлую тему" : "Включить тёмную тему"}
-      className="size-9 px-0"
+      size="icon"
     >
       {isDark ? <Sun className="size-4" /> : <Moon className="size-4" />}
     </Button>
