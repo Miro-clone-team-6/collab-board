@@ -15,8 +15,8 @@
 - `apps/api` — NestJS 12 + Prisma + Swagger. Глобальный префикс `api/v1`, модули в `src/modules/*`.
 - `packages/contracts` — общие Zod-схемы HTTP-запросов/ответов и выведенные TS-типы.
   Без зависимостей от Nest, Prisma и React.
-- `packages/ui` — общие стили (Tailwind 4, тема) и PostCSS-конфиг приложений; компонентов пока нет.
-- `packages/shared` — хелпер `cn` для CSS-классов.
+- `apps/storybook` — каталог компонентов на Storybook и Vite.
+- `packages/ui` — общие компоненты и их истории, стили (Tailwind 4, тема) и PostCSS-конфиг приложений.
 - `packages/typescript-config` — общие tsconfig.
 
 Пустые заготовки (только `.gitkeep`): `apps/landing`, `apps/ui-docs`, `apps/telegram-bot`.
@@ -27,6 +27,8 @@
 ```bash
 pnpm infra:up          # docker: PostgreSQL
 pnpm dev:web / dev:api
+pnpm dev:storybook        # Storybook на порту 6006
+pnpm build:storybook      # apps/storybook/storybook-static
 pnpm typecheck         # turbo, все workspaces
 pnpm test              # тесты без запуска полного окружения
 pnpm lint              # Biome (не ESLint/Prettier) + Steiger (правила FSD в apps/web) + ссылки в Markdown
@@ -44,7 +46,7 @@ pnpm db:migrate        # prisma migrate dev
 - [Что строим](docs/product.md)
 - [Границы приложений и правила зависимостей](docs/architecture.md)
 - [Архитектурные решения](docs/decisions/README.md)
-- [Frontend: FSD, Next.js, стили](docs/frontend/README.md)
+- [Frontend: FSD, Next.js, стили, UI-кит](docs/frontend/README.md)
 - [Backend: NestJS и Prisma](docs/backend/README.md)
 - [Ветки, коммиты и PR](docs/pull-request.md)
 - [Code review](docs/review.md)
