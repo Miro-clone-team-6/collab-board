@@ -6,6 +6,7 @@ import {
   WebSocketGateway,
   WebSocketServer,
 } from "@nestjs/websockets";
+import type { Server, Socket } from "socket.io";
 import { z } from "zod";
 
 const elementSchema = z.looseObject({ id: z.string(), isDeleted: z.boolean() });
@@ -49,32 +50,40 @@ const patchSchema = z.object({
 
 type VersionedElement = { element: z.infer<typeof elementSchema>; revision: number };
 type BoardFiles = z.infer<typeof filesSchema>;
-type Peer = { readyState: number; send: (message: string) => void };
+type SceneState = { elements: VersionedElement[]; files: BoardFiles };
+type ServerEvents = {
+  snapshot: (scene: SceneState) => void;
+  patch: (patch: SceneState) => void;
+};
+type PatchAck = { ok: true; data: SceneState } | { ok: false; elements: VersionedElement[] };
+type ClientEvents = {
+  patch: (data: unknown, ack: (result: PatchAck) => void) => void;
+};
+type BoardSocket = Socket<ClientEvents, ServerEvents>;
 
-@WebSocketGateway({ path: "/board-sync" })
+@WebSocketGateway({
+  path: "/board-sync",
+  transports: ["websocket"],
+  // Временно для PoC сохраняем прежний лимит ws, пока файлы идут внутри patch.
+  maxHttpBufferSize: 100 * 1024 * 1024,
+})
 export class BoardSyncGateway implements OnGatewayConnection {
   @WebSocketServer()
-  server!: { clients: Set<Peer> };
+  server!: Server<ClientEvents, ServerEvents>;
 
   private readonly elements = new Map<string, VersionedElement>();
   private readonly files: BoardFiles = Object.create(null);
   private revision = 0;
 
-  handleConnection(client: Peer) {
-    client.send(
-      JSON.stringify({
-        event: "snapshot",
-        data: { elements: [...this.elements.values()], files: this.files },
-      }),
-    );
+  handleConnection(client: BoardSocket) {
+    client.emit("snapshot", { elements: [...this.elements.values()], files: this.files });
   }
 
   @SubscribeMessage("patch")
-  updateScene(@MessageBody() data: unknown, @ConnectedSocket() sender: Peer) {
+  updateScene(@MessageBody() data: unknown, @ConnectedSocket() sender: BoardSocket): PatchAck {
     const result = patchSchema.safeParse(data);
     if (!result.success) {
-      sender.send(JSON.stringify({ event: "conflict", data: { elements: [] } }));
-      return;
+      return { ok: false, elements: [] };
     }
 
     const { changes, files } = result.data;
@@ -88,8 +97,7 @@ export class BoardSyncGateway implements OnGatewayConnection {
       )
     ) {
       const elements = [...ids].flatMap((id) => this.elements.get(id) ?? []);
-      sender.send(JSON.stringify({ event: "conflict", data: { elements } }));
-      return;
+      return { ok: false, elements };
     }
 
     const revision = ++this.revision;
@@ -100,10 +108,7 @@ export class BoardSyncGateway implements OnGatewayConnection {
     });
     Object.assign(this.files, files);
     const patch = { elements, files };
-    const broadcast = JSON.stringify({ event: "patch", data: patch });
-    const acknowledgement = JSON.stringify({ event: "patch", data: { ...patch, own: true } });
-    for (const client of this.server.clients) {
-      if (client.readyState === 1) client.send(client === sender ? acknowledgement : broadcast);
-    }
+    this.server.except(sender.id).emit("patch", patch);
+    return { ok: true, data: patch };
   }
 }

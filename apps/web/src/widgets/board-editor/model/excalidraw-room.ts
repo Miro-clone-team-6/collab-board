@@ -57,13 +57,8 @@ export function connectExcalidrawRoom(
   ) {
     const changes = revisionState.preparePatch(elements, retriedDeletion);
 
-    transport.send({
-      event: "patch",
-      data: { changes, files },
-    });
-
     setConnection("syncing");
-    transport.waitForResponse();
+    transport.send({ changes, files });
   }
 
   function scheduleSend() {
@@ -82,8 +77,6 @@ export function connectExcalidrawRoom(
 
   function applyMessage(message: ServerMessage) {
     if (message.event === "snapshot") {
-      transport.clearResponseTimeout();
-
       fileSync.reset();
 
       revisionState.applySnapshot(message.data.elements);
@@ -99,13 +92,12 @@ export function connectExcalidrawRoom(
     }
 
     const drafts = readDrafts();
-    const own = message.event === "patch" && (message.data.own ?? false);
+    const own = message.event === "patch" && (message.own ?? false);
     const incomingIds = revisionState.applyIncomingElements(message.data.elements, own);
 
     if (message.event === "patch") {
       fileSync.applyFiles(message.data.files);
       if (own) {
-        transport.clearResponseTimeout();
         revisionState.clearPending();
         setConnection("connected");
       }
@@ -118,8 +110,6 @@ export function connectExcalidrawRoom(
     const remaining = revisionState.reconcileDrafts(drafts, incomingIds);
 
     if (message.event === "conflict") {
-      transport.clearResponseTimeout();
-
       const deletions = revisionState.rejectPendingPatch();
 
       if (deletions.length) send(deletions, {}, true);

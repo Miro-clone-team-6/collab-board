@@ -1,6 +1,6 @@
-import type { ServerMessage } from "./types";
+import { io, type Socket } from "socket.io-client";
+import type { PatchAck, ScenePatch, SceneState, ServerMessage } from "./types";
 
-const RECONNECT_DELAY = 500;
 const RESPONSE_TIMEOUT = 5_000;
 
 type TransportOptions = {
@@ -8,71 +8,76 @@ type TransportOptions = {
   onReconnect: () => void;
 };
 
+type ServerEvents = {
+  snapshot: (scene: SceneState) => void;
+  patch: (patch: SceneState) => void;
+};
+
+type ClientEvents = {
+  patch: (patch: ScenePatch, ack: (result: PatchAck) => void) => void;
+};
+
 export function createTransport(options: TransportOptions) {
-  const url = new URL(process.env.NEXT_PUBLIC_API_URL || "http://localhost:3001");
-
-  url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
-  url.pathname = "/board-sync";
-  url.search = "";
-  url.hash = "";
-
-  let socket: WebSocket;
-  let reconnectTimer: ReturnType<typeof setTimeout> | undefined;
-  let responseTimer: ReturnType<typeof setTimeout> | undefined;
-
-  function closeSocket() {
-    socket.onclose = null;
-    socket.onmessage = null;
-    socket.close();
-  }
-
-  function waitForResponse() {
-    responseTimer = setTimeout(reconnect, RESPONSE_TIMEOUT);
-  }
-
-  function connect() {
-    socket = new WebSocket(url);
-
-    socket.onmessage = (event) => options.onMessage(JSON.parse(event.data) as ServerMessage);
-
-    socket.onclose = reconnect;
-
-    waitForResponse();
-  }
+  const { origin } = new URL(process.env.NEXT_PUBLIC_API_URL || "http://localhost:3001");
+  const socket: Socket<ServerEvents, ClientEvents> = io(origin, {
+    path: "/board-sync",
+    transports: ["websocket"],
+    autoConnect: false,
+    forceNew: true,
+    timeout: RESPONSE_TIMEOUT,
+  });
+  let snapshotTimer: ReturnType<typeof setTimeout> | undefined;
 
   function reconnect() {
+    socket.disconnect().connect();
+  }
+
+  function clearPendingTransport() {
+    clearTimeout(snapshotTimer);
+    // Socket.IO может буферизовать emit при истёкшем heartbeat до события disconnect.
+    // Удаляем пакеты до очистки ACK в Socket.IO и до повторной отправки буфера.
+    socket.sendBuffer.length = 0;
+  }
+
+  function handleConnectionLoss() {
+    clearPendingTransport();
     options.onReconnect();
-
-    clearTimeout(responseTimer);
-    closeSocket();
-
-    reconnectTimer = setTimeout(connect, RECONNECT_DELAY);
   }
 
-  function isOpen(): boolean {
-    return socket?.readyState === WebSocket.OPEN;
-  }
+  socket.on("connect", () => {
+    snapshotTimer = setTimeout(reconnect, RESPONSE_TIMEOUT);
+  });
+  socket.on("connect_error", handleConnectionLoss);
+  socket.on("disconnect", handleConnectionLoss);
+  socket.on("snapshot", (data) => {
+    clearTimeout(snapshotTimer);
+    options.onMessage({ event: "snapshot", data });
+  });
+  socket.on("patch", (data) => options.onMessage({ event: "patch", data }));
 
-  function send(message: unknown): void {
-    socket.send(JSON.stringify(message));
-  }
+  function send(patch: ScenePatch): void {
+    if (!socket.connected) return;
 
-  function clearResponseTimeout(): void {
-    clearTimeout(responseTimer);
-  }
+    socket.timeout(RESPONSE_TIMEOUT).emit("patch", patch, (error, ack) => {
+      if (!socket.connected) return;
+      if (error) {
+        reconnect();
+        return;
+      }
 
-  function dispose(): void {
-    clearTimeout(reconnectTimer);
-    clearTimeout(responseTimer);
-    closeSocket();
+      if (ack.ok) options.onMessage({ event: "patch", data: ack.data, own: true });
+      else options.onMessage({ event: "conflict", data: { elements: ack.elements } });
+    });
   }
 
   return {
-    connect,
-    isOpen,
+    connect: () => socket.connect(),
+    isOpen: () => socket.connected,
     send,
-    waitForResponse,
-    clearResponseTimeout,
-    dispose,
+    dispose() {
+      clearPendingTransport();
+      socket.removeAllListeners();
+      socket.disconnect();
+    },
   };
 }
