@@ -2,7 +2,6 @@ import type { CookieOptions } from "express";
 
 export const REFRESH_COOKIE_NAME = "refreshToken";
 
-// Кука уходит только на эндпоинты auth, а не на каждый запрос к API.
 export const REFRESH_COOKIE_PATH = "/api/v1/auth";
 
 // Атрибуты обязаны совпадать при установке и удалении: браузер ищет куку

@@ -39,7 +39,6 @@ export class AccessTokenGuard implements CanActivate {
     try {
       payload = await this.jwt.verifyAsync<AccessTokenPayload>(token);
     } catch {
-      // Истёкший и подделанный токен для клиента неразличимы: оба 401.
       throw new UnauthorizedException();
     }
 

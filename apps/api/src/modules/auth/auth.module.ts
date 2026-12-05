@@ -13,7 +13,6 @@ import { RefreshSessionCleanupService } from "./refresh-session-cleanup.service.
       inject: [authConfig.KEY],
       useFactory: (auth: ConfigType<typeof authConfig>) => ({
         secret: auth.accessSecret,
-        // expiresIn в секундах: число @nestjs/jwt принимает без лишних типов.
         signOptions: { expiresIn: Math.floor(auth.accessTtlMs / 1000) },
       }),
     }),

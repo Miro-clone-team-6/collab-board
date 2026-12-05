@@ -63,7 +63,6 @@ export class AuthController {
   }
 
   @Post("login")
-  // Вход не создаёт HTTP-ресурс, поэтому 200, а не 201.
   @HttpCode(HttpStatus.OK)
   @UseInterceptors(ZodSerializerInterceptor)
   @ZodSerializerDto(SessionResponseDto)
@@ -132,7 +131,6 @@ export class AuthController {
     return toUserResponse(user);
   }
 
-  // Транспорт refresh-токена — забота контроллера, сервис про куки не знает.
   private setRefreshCookie(response: Response, result: SessionResult): void {
     response.cookie(REFRESH_COOKIE_NAME, result.refreshToken, {
       ...refreshCookieOptions(this.http.isProduction),

@@ -147,7 +147,6 @@ test("current user", async (t) => {
     const request = await startAuthApp(t, createPrismaStub(await createUser()));
     const { body: session } = await request("POST", "/auth/login", { body: credentials });
 
-    // Подпись ещё верна, но пользователя в БД больше нет.
     const gone = await startAuthApp(t, createPrismaStub(null));
     assert.equal((await gone("GET", "/auth/me", { token: session.accessToken })).status, 401);
   });

@@ -16,8 +16,8 @@ function toMilliseconds(value: string): number {
 }
 
 const authEnvironment = z.object({
-  // Без значения по умолчанию: слабый секрет, зашитый в код, опаснее
-  // упавшего старта. Нет переменной — приложение не поднимается.
+  // Без значения по умолчанию: слабый секрет, зашитый в код, опаснее упавшего
+  // старта. Нет переменной — приложение не поднимается.
   JWT_ACCESS_SECRET: z.string().min(32),
   JWT_ACCESS_EXPIRATION: duration.default("15m"),
   JWT_REFRESH_EXPIRATION: duration.default("30d"),
@@ -39,8 +39,8 @@ export function readAuthConfig(environment: NodeJS.ProcessEnv) {
 }
 
 // apps/api/.env к этому моменту уже в process.env: его читает
-// ConfigModule.forRoot. Корневой .env Nest не читает, поэтому он
-// подмешивается здесь — как резерв под значениями процесса.
+// ConfigModule.forRoot. Корневой .env Nest не читает, поэтому он подмешивается
+// здесь — как резерв под значениями процесса.
 export const authConfig = registerAs("auth", () =>
   readAuthConfig({ ...readEnvFile(rootEnvFilePath), ...process.env }),
 );
