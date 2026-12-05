@@ -12,10 +12,8 @@ export class RefreshSessionCleanupService {
 
   @Cron(CronExpression.EVERY_DAY_AT_3AM, { name: CLEANUP_JOB_NAME })
   async removeDeadSessions(): Promise<number> {
-    // Условие только по expiresAt. Отозванная, но ещё не истёкшая строка —
-    // это детектор утечки: по ней refresh узнаёт, что предъявлен уже
-    // ротированный токен. Удалить её раньше срока значит отдать такой
-    // токен в обычный 401.
+    // Только по expiresAt: отозванная, но не истёкшая строка — детектор
+    // утечки, по ней refresh узнаёт повтор ротированного токена.
     const { count } = await this.prisma.refreshSession.deleteMany({
       where: { expiresAt: { lte: new Date() } },
     });

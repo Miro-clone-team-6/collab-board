@@ -14,8 +14,8 @@ export function configureApp(app: INestApplication): void {
 
   app.setGlobalPrefix("api/v1");
 
-  // Без этого за балансировщиком req.ip — адрес прокси: предел запросов стал
-  // бы общим на всех клиентов, а в refresh_sessions.ip попадал бы прокси.
+  // Без этого за балансировщиком req.ip — адрес прокси, и предел запросов
+  // станет общим на всех клиентов.
   const express = app.getHttpAdapter().getInstance() as Application;
   express.set("trust proxy", trustProxy);
 

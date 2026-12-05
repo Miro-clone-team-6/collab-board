@@ -47,9 +47,6 @@ function readRefreshCookie(request: Request): string | undefined {
   return typeof value === "string" ? value : undefined;
 }
 
-// Argon2id считается на каждой попытке входа, в том числе с неизвестным
-// email, поэтому предел нужен не только против перебора пароля, но и чтобы
-// неаутентифицированный поток запросов не съел память и CPU.
 const SENSITIVE_THROTTLE = { default: { ttl: 60_000, limit: 10 } };
 
 @ApiTags("Auth")
@@ -130,8 +127,6 @@ export class AuthController {
   ): Promise<void> {
     await this.authService.logout(readRefreshCookie(request));
 
-    // Кука убирается всегда, и ответ не бывает 401: иначе клиент с мёртвой
-    // сессией не смог бы выйти, а браузер продолжил бы присылать токен.
     response.clearCookie(REFRESH_COOKIE_NAME, this.cookieOptions());
   }
 

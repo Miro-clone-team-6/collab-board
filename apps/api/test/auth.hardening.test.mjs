@@ -32,8 +32,6 @@ test("request limits", async (t) => {
 
     const blocked = await request("POST", "/auth/login", wrong);
 
-    // Перебор пароля и поток запросов, каждый из которых считает Argon2id
-    // на 19 МиБ, упираются в один и тот же предел.
     assert.equal(blocked.status, 429);
   });
 
@@ -45,8 +43,6 @@ test("request limits", async (t) => {
     await request("POST", "/auth/login", { body: credentials });
     assert.equal((await request("GET", "/auth/me")).status, 401, "свой счётчик, не вход");
 
-    // Остальные эндпоинты модуля закрыты тем же guard'ом, просто без
-    // отдельного @Throttle.
     const cookie = `${COOKIE}=unknown-token`;
     assert.equal((await request("POST", "/auth/refresh", { cookie })).status, 401);
     assert.equal((await request("POST", "/auth/refresh", { cookie })).status, 401);
@@ -73,8 +69,6 @@ test("refresh cookie attributes", async (t) => {
     const { cookies } = await request("POST", "/auth/login", { body: credentials });
     const { attributes } = readCookie(cookies, COOKIE);
 
-    // Lax не уходит на кросс-сайтовый POST, поэтому фронту на другом сайте
-    // нужен None; без Secure браузер такую куку не примет.
     assert.match(attributes, /SameSite=None/);
     assert.match(attributes, /Secure/);
   });

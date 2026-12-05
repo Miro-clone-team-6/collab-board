@@ -2,8 +2,7 @@ import type { SessionResponse } from "@packages/contracts";
 
 export interface SessionResult {
   body: SessionResponse;
-  // Есть, когда выдан новый refresh-токен: контроллер уносит его в куку.
-  // Нет при повторе в grace-окне — кука у клиента уже верная.
+  // Нет при повторе в grace-окне: кука у клиента уже верная.
   refresh?: NewRefreshCookie;
 }
 

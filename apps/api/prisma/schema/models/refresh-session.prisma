@@ -8,8 +8,8 @@ model RefreshSession {
   revokedAt DateTime?
   createdAt DateTime  @default(now())
 
-  // Хеш токена, который пришёл на смену этому при ротации. По нему повтор
-  // старого токена сразу после обмена отличается от утечки.
+  // Токен, пришедший на смену при ротации: по нему гонка клиента
+  // отличается от утечки.
   replacedByTokenHash String?
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)

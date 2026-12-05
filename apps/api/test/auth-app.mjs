@@ -1,5 +1,4 @@
-// Общее поднятие auth-модуля и фикстуры для тестов. Файл не матчится
-// на *.test.mjs, поэтому в прогон как отдельный тест не попадает.
+// Фикстуры тестов. Не матчится на *.test.mjs, поэтому сам в прогон не идёт.
 import "reflect-metadata";
 import assert from "node:assert/strict";
 import { APP_FILTER, APP_PIPE } from "@nestjs/core";
@@ -53,8 +52,8 @@ export function readCookie(cookies, name) {
   return { value: cookie.slice(`${name}=`.length).split(";")[0], attributes: cookie };
 }
 
-// Подменяется только граница БД. JWT, Argon2id, guard, валидация входа,
-// разбор кук и фильтр ошибок в тестах настоящие.
+// Подменяется только граница БД. JWT, Argon2id, guards, валидация входа,
+// разбор кук, троттлинг и фильтр ошибок в тестах настоящие.
 export async function startAuthApp(
   t,
   prisma,
@@ -63,8 +62,6 @@ export async function startAuthApp(
   const module = await Test.createTestingModule({
     imports: [
       JwtModule.register({ secret, signOptions: { expiresIn: ACCESS_TTL_MS / 1000 } }),
-      // Предел по умолчанию поднят: он не предмет этих тестов. @Throttle
-      // на входе и регистрации при этом действует как в приложении.
       ThrottlerModule.forRoot({ throttlers: [throttle ?? { ttl: 60_000, limit: 1000 }] }),
     ],
     controllers: [AuthController],
@@ -97,7 +94,6 @@ export async function startAuthApp(
   }).compile();
 
   const app = module.createNestApplication();
-  // В приложении его подключает configureApp; без него request.cookies пуст.
   app.use(cookieParser());
   await app.listen(0, "127.0.0.1");
   t.after(() => app.close());
@@ -118,7 +114,6 @@ export async function startAuthApp(
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     });
 
-    // У 204 тела нет, поэтому response.json() бросил бы ошибку.
     const text = await response.text();
 
     return {
@@ -128,8 +123,6 @@ export async function startAuthApp(
     };
   }
 
-  // Нужен тестам на Origin: совпадение с собственным адресом приложения
-  // guard пропускает (так работает Swagger UI).
   request.origin = url;
 
   return request;

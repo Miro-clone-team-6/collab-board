@@ -9,9 +9,6 @@ import { AccessTokenGuard } from "./guards/access-token.guard.js";
 import { TrustedOriginGuard } from "./guards/trusted-origin.guard.js";
 import { RefreshSessionCleanupService } from "./refresh-session-cleanup.service.js";
 
-// Предел на остальные эндпоинты модуля; вход и регистрация режутся жёстче
-// через @Throttle в контроллере. Хранилище в памяти, поэтому предел действует
-// на экземпляр API, а не на кластер.
 export const AUTH_THROTTLE = { ttl: 60_000, limit: 60 };
 
 @Module({

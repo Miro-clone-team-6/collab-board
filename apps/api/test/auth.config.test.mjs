@@ -24,7 +24,6 @@ test("auth configuration", async (t) => {
   });
 
   await t.test("a zero duration stops the start instead of answering 500", () => {
-    // expiresIn: 0 не проходит схему ответа, поэтому вход отвечал бы 500.
     assert.throws(() => read({ JWT_ACCESS_EXPIRATION: "0m" }), /JWT_ACCESS_EXPIRATION/);
     assert.throws(() => read({ JWT_REFRESH_EXPIRATION: "0d" }), /JWT_REFRESH_EXPIRATION/);
   });

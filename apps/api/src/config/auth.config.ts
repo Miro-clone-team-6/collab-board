@@ -2,8 +2,7 @@ import { registerAs } from "@nestjs/config";
 import { z } from "zod";
 import { readEnvFile, rootEnvFilePath } from "./env-file.js";
 
-// Ноль запрещён регуляркой: срок жизни 0 дал бы expiresIn: 0, который
-// не проходит схему ответа, и вход отвечал бы 500 вместо отказа на старте.
+// Ноль запрещён: он дал бы expiresIn: 0, который не проходит схему ответа.
 const DURATION = /^([1-9]\d*)([smhd])$/;
 const UNIT_MS = { s: 1_000, m: 60_000, h: 3_600_000, d: 86_400_000 } as const;
 
@@ -23,8 +22,7 @@ function toMilliseconds(value: string): number {
 }
 
 const authEnvironment = z.object({
-  // Без значения по умолчанию: слабый секрет, зашитый в код, опаснее упавшего
-  // старта. Нет переменной — приложение не поднимается.
+  // Без значения по умолчанию: секрет, зашитый в код, опаснее упавшего старта.
   JWT_ACCESS_SECRET: z.string().min(32),
   JWT_ACCESS_EXPIRATION: duration.default("15m"),
   JWT_REFRESH_EXPIRATION: duration.default("30d"),
@@ -47,9 +45,8 @@ export function readAuthConfig(environment: NodeJS.ProcessEnv) {
   };
 }
 
-// apps/api/.env к этому моменту уже в process.env: его читает
-// ConfigModule.forRoot. Корневой .env Nest не читает, поэтому он подмешивается
-// здесь — как резерв под значениями процесса.
+// apps/api/.env уже в process.env — его читает ConfigModule. Корневой .env
+// Nest не читает, поэтому он подмешивается здесь, под значениями процесса.
 export const authConfig = registerAs("auth", () =>
   readAuthConfig({ ...readEnvFile(rootEnvFilePath), ...process.env }),
 );

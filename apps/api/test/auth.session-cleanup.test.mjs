@@ -24,8 +24,6 @@ function session(overrides) {
   };
 }
 
-// Удаление идёт одним deleteMany, поэтому заглушка повторяет только его
-// фильтр по expiresAt.
 function createPrismaStub(sessions) {
   const store = sessions.map((row) => ({ ...row }));
 
@@ -96,8 +94,6 @@ test("refresh session cleanup", async (t) => {
     const app = await module.init();
     t.after(() => app.close());
 
-    // Без этой проверки забытый провайдер или forRoot дал бы задачу,
-    // которая просто никогда не запускается.
     assert.ok(app.get(SchedulerRegistry).getCronJob(CLEANUP_JOB_NAME));
   });
 });

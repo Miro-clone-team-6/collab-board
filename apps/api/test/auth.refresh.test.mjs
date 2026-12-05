@@ -16,8 +16,6 @@ function sha256(value) {
   return createHash("sha256").update(value).digest("hex");
 }
 
-// Хранилище сессий в памяти: ротация держится на findUnique по хешу
-// и условном updateMany.
 function createPrismaStub({ user = null, sessions = [] } = {}) {
   const store = sessions.map((row) => ({ ...row }));
 
@@ -44,9 +42,8 @@ function createPrismaStub({ user = null, sessions = [] } = {}) {
         return { count: found.length };
       },
       create: async ({ data }) => {
-        // revokedAt и replacedByTokenHash в колонках по умолчанию NULL: без
-        // этого заглушка отдавала undefined, и сервис считал свежую сессию
-        // отозванной.
+        // В колонках по умолчанию NULL: иначе заглушка отдаёт undefined,
+        // и сервис считает свежую сессию отозванной.
         const row = { revokedAt: null, replacedByTokenHash: null, ...data };
         store.push(row);
         return row;
@@ -95,8 +92,7 @@ test("refresh", async (t) => {
     const rotated = await request("POST", "/auth/refresh", { cookie: `${COOKIE}=${first}` });
     const second = readCookie(rotated.cookies, COOKIE).value;
 
-    // Старим отзыв: в пределах grace-окна повтор считается гонкой клиента,
-    // а утечкой — только позже.
+    // Старим отзыв: внутри grace-окна повтор — это гонка, а не утечка.
     prisma.sessions[0].revokedAt = new Date(Date.now() - 60_000);
 
     const replay = await request("POST", "/auth/refresh", { cookie: `${COOKIE}=${first}` });
@@ -119,8 +115,6 @@ test("refresh", async (t) => {
     const rotated = await request("POST", "/auth/refresh", { cookie: `${COOKIE}=${first}` });
     const second = readCookie(rotated.cookies, COOKIE).value;
 
-    // Тот же токен сразу вторым запросом: так ведёт себя клиент, у которого
-    // разом получили 401 несколько параллельных запросов.
     const retry = await request("POST", "/auth/refresh", { cookie: `${COOKIE}=${first}` });
 
     assert.equal(retry.status, 200, "гонка клиента — не утечка");
@@ -149,8 +143,6 @@ test("refresh", async (t) => {
     const retry = await request("POST", "/auth/refresh", { cookie: `${COOKIE}=${token}` });
 
     assert.equal(retry.status, 401);
-    // Выход замены не оставляет, поэтому новой сессии быть не должно —
-    // но и чужие сессии закрывать не за что.
     assert.equal(prisma.sessions.length, 1);
     assert.equal(prisma.sessions[0].replacedByTokenHash, null);
   });

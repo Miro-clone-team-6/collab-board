@@ -24,8 +24,6 @@ const httpEnvironment = z.object({
   TRUST_PROXY: z.string().optional(),
 });
 
-// Значение уходит в Express как есть: число прокси перед API, список адресов
-// или готовое имя вроде loopback.
 function toTrustProxy(value: string | undefined): boolean | number | string {
   if (value === undefined || value === "false") return false;
   if (value === "true") return true;

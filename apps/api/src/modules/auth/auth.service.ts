@@ -16,14 +16,12 @@ import type { ClientInfo, SessionResult } from "./types/session.js";
 const UNIQUE_VIOLATION = "P2002";
 const REFRESH_TOKEN_BYTES = 32;
 
-// Окно, в котором повторное предъявление уже ротированного токена считается
-// гонкой клиента, а не утечкой: браузер штатно шлёт несколько refresh сразу,
-// когда параллельные запросы разом получили 401.
+// Повтор ротированного токена — утечка, но не сразу: браузер штатно шлёт
+// несколько refresh разом, когда параллельные запросы получили 401.
 const REPLAY_GRACE_MS = 10_000;
 
-// Argon2id-хеш случайной строки. Вход с незарегистрированным email обязан
-// занимать столько же времени, сколько вход с неверным паролем: иначе по
-// времени ответа перебирают, какие адреса существуют.
+// Argon2id-хеш случайной строки: вход с неизвестным email обязан занимать
+// столько же времени, сколько вход с неверным паролем.
 const ABSENT_USER_HASH =
   "$argon2id$v=19$m=19456,t=2,p=1$w6ivy+zTbSTCIczlDvIc4A$lkUt+llbKujuN/p6aPVWyFnOc7aO+TQGwI3gnDwxWZA";
 
@@ -41,8 +39,7 @@ async function passwordMatches(passwordHash: string, password: string): Promise<
   try {
     return await verify(passwordHash, password);
   } catch {
-    // Хеш 'migrated:no-password' из миграции Argon2id не разбирает. Это не
-    // сбой сервера, а именно невозможность входа.
+    // Хеш 'migrated:no-password' из миграции Argon2id не разбирает.
     return false;
   }
 }
@@ -94,16 +91,12 @@ export class AuthService {
 
     if (session.revokedAt !== null) {
       if (Date.now() - session.revokedAt.getTime() <= REPLAY_GRACE_MS) {
-        // Гонка: токен уже обменяли секунду назад. Отдаём access-токен той
-        // сессии, которая его заменила, и куку не трогаем — она уже новая.
         const replacement = await this.activeSession(session.replacedByTokenHash);
         if (replacement === null) throw new InvalidRefreshSessionError();
 
         return this.issueSession(replacement.userId);
       }
 
-      // Настоящий клиент после ротации старым токеном не пользуется, значит
-      // копия утекла: закрываем все сессии пользователя.
       await this.revokeUserSessions(session.userId);
       throw new InvalidRefreshSessionError();
     }
@@ -116,9 +109,8 @@ export class AuthService {
     const refresh = this.createRefreshToken();
 
     const rotated = await this.prisma.$transaction(async (tx) => {
-      // Условие revokedAt: null делает отзыв атомарным. Если один токен пришёл
-      // двумя запросами сразу, второй обновит ноль строк и сессию не создаст —
-      // иначе из одного токена вышли бы две живые сессии.
+      // Условие revokedAt: null делает отзыв атомарным: второй запрос с тем же
+      // токеном обновит ноль строк, иначе из него вышли бы две живые сессии.
       const revoked = await tx.refreshSession.updateMany({
         where: { tokenHash, revokedAt: null },
         data: { revokedAt: new Date(), replacedByTokenHash: refresh.tokenHash },
