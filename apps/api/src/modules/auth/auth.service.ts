@@ -16,6 +16,11 @@ import type { ClientInfo, SessionResult } from "./types/session.js";
 const UNIQUE_VIOLATION = "P2002";
 const REFRESH_TOKEN_BYTES = 32;
 
+// Окно, в котором повторное предъявление уже ротированного токена считается
+// гонкой клиента, а не утечкой: браузер штатно шлёт несколько refresh сразу,
+// когда параллельные запросы разом получили 401.
+const REPLAY_GRACE_MS = 10_000;
+
 // Argon2id-хеш случайной строки. Вход с незарегистрированным email обязан
 // занимать столько же времени, сколько вход с неверным паролем: иначе по
 // времени ответа перебирают, какие адреса существуют.
@@ -88,6 +93,15 @@ export class AuthService {
     if (session === null) throw new InvalidRefreshSessionError();
 
     if (session.revokedAt !== null) {
+      if (Date.now() - session.revokedAt.getTime() <= REPLAY_GRACE_MS) {
+        // Гонка: токен уже обменяли секунду назад. Отдаём access-токен той
+        // сессии, которая его заменила, и куку не трогаем — она уже новая.
+        const replacement = await this.activeSession(session.replacedByTokenHash);
+        if (replacement === null) throw new InvalidRefreshSessionError();
+
+        return this.issueSession(replacement.userId);
+      }
+
       // Настоящий клиент после ротации старым токеном не пользуется, значит
       // копия утекла: закрываем все сессии пользователя.
       await this.revokeUserSessions(session.userId);
@@ -107,7 +121,7 @@ export class AuthService {
       // иначе из одного токена вышли бы две живые сессии.
       const revoked = await tx.refreshSession.updateMany({
         where: { tokenHash, revokedAt: null },
-        data: { revokedAt: new Date() },
+        data: { revokedAt: new Date(), replacedByTokenHash: refresh.tokenHash },
       });
       if (revoked.count === 0) return false;
 
@@ -127,6 +141,15 @@ export class AuthService {
       where: { tokenHash: hashRefreshToken(token), revokedAt: null },
       data: { revokedAt: new Date() },
     });
+  }
+
+  private async activeSession(tokenHash: string | null) {
+    if (tokenHash === null) return null;
+
+    const session = await this.prisma.refreshSession.findUnique({ where: { tokenHash } });
+    if (session === null || session.revokedAt !== null) return null;
+
+    return session.expiresAt.getTime() > Date.now() ? session : null;
   }
 
   private async revokeUserSessions(userId: string): Promise<void> {
@@ -156,13 +179,12 @@ export class AuthService {
     };
   }
 
-  private async issueSession(userId: string, refresh: NewRefreshToken): Promise<SessionResult> {
+  private async issueSession(userId: string, refresh?: NewRefreshToken): Promise<SessionResult> {
     const accessToken = await this.jwt.signAsync({ sub: userId });
+    const body = { accessToken, expiresIn: Math.floor(this.auth.accessTtlMs / 1000) };
 
-    return {
-      body: { accessToken, expiresIn: Math.floor(this.auth.accessTtlMs / 1000) },
-      refreshToken: refresh.token,
-      refreshTtlMs: this.auth.refreshTtlMs,
-    };
+    if (refresh === undefined) return { body };
+
+    return { body, refresh: { token: refresh.token, ttlMs: this.auth.refreshTtlMs } };
   }
 }

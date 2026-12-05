@@ -21,10 +21,13 @@ import {
   ApiOkResponse,
   ApiOperation,
   ApiTags,
+  ApiTooManyRequestsResponse,
   ApiUnauthorizedResponse,
 } from "@nestjs/swagger";
-import type { Request, Response } from "express";
+import { Throttle, ThrottlerGuard } from "@nestjs/throttler";
+import type { CookieOptions, Request, Response } from "express";
 import { ZodSerializerDto, ZodSerializerInterceptor } from "nestjs-zod";
+import { authConfig } from "../../config/auth.config.js";
 import { httpConfig } from "../../config/http.config.js";
 import type { User } from "../../generated/prisma/client.js";
 import { AuthService } from "./auth.service.js";
@@ -35,6 +38,7 @@ import { SessionResponseDto } from "./dto/session-response.dto.js";
 import { UserResponseDto } from "./dto/user-response.dto.js";
 import { toUserResponse } from "./dto/user-response.mapper.js";
 import { AccessTokenGuard } from "./guards/access-token.guard.js";
+import { TrustedOriginGuard } from "./guards/trusted-origin.guard.js";
 import { REFRESH_COOKIE_NAME, refreshCookieOptions } from "./refresh-cookie.js";
 import type { SessionResult } from "./types/session.js";
 
@@ -43,15 +47,24 @@ function readRefreshCookie(request: Request): string | undefined {
   return typeof value === "string" ? value : undefined;
 }
 
+// Argon2id считается на каждой попытке входа, в том числе с неизвестным
+// email, поэтому предел нужен не только против перебора пароля, но и чтобы
+// неаутентифицированный поток запросов не съел память и CPU.
+const SENSITIVE_THROTTLE = { default: { ttl: 60_000, limit: 10 } };
+
 @ApiTags("Auth")
 @Controller("auth")
+@UseGuards(ThrottlerGuard)
+@ApiTooManyRequestsResponse({ description: "Too many requests" })
 export class AuthController {
   constructor(
     private readonly authService: AuthService,
     @Inject(httpConfig.KEY) private readonly http: ConfigType<typeof httpConfig>,
+    @Inject(authConfig.KEY) private readonly auth: ConfigType<typeof authConfig>,
   ) {}
 
   @Post("register")
+  @Throttle(SENSITIVE_THROTTLE)
   @UseInterceptors(ZodSerializerInterceptor)
   @ZodSerializerDto(UserResponseDto)
   @ApiOperation({ summary: "Register a user" })
@@ -63,6 +76,7 @@ export class AuthController {
   }
 
   @Post("login")
+  @Throttle(SENSITIVE_THROTTLE)
   @HttpCode(HttpStatus.OK)
   @UseInterceptors(ZodSerializerInterceptor)
   @ZodSerializerDto(SessionResponseDto)
@@ -85,6 +99,7 @@ export class AuthController {
   }
 
   @Post("refresh")
+  @UseGuards(TrustedOriginGuard)
   @HttpCode(HttpStatus.OK)
   @UseInterceptors(ZodSerializerInterceptor)
   @ZodSerializerDto(SessionResponseDto)
@@ -105,6 +120,7 @@ export class AuthController {
   }
 
   @Post("logout")
+  @UseGuards(TrustedOriginGuard)
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiOperation({ summary: "Close the refresh session" })
   @ApiNoContentResponse({ description: "Session closed" })
@@ -116,7 +132,7 @@ export class AuthController {
 
     // Кука убирается всегда, и ответ не бывает 401: иначе клиент с мёртвой
     // сессией не смог бы выйти, а браузер продолжил бы присылать токен.
-    response.clearCookie(REFRESH_COOKIE_NAME, refreshCookieOptions(this.http.isProduction));
+    response.clearCookie(REFRESH_COOKIE_NAME, this.cookieOptions());
   }
 
   @Get("me")
@@ -132,9 +148,18 @@ export class AuthController {
   }
 
   private setRefreshCookie(response: Response, result: SessionResult): void {
-    response.cookie(REFRESH_COOKIE_NAME, result.refreshToken, {
-      ...refreshCookieOptions(this.http.isProduction),
-      maxAge: result.refreshTtlMs,
+    if (result.refresh === undefined) return;
+
+    response.cookie(REFRESH_COOKIE_NAME, result.refresh.token, {
+      ...this.cookieOptions(),
+      maxAge: result.refresh.ttlMs,
+    });
+  }
+
+  private cookieOptions(): CookieOptions {
+    return refreshCookieOptions({
+      isProduction: this.http.isProduction,
+      crossSite: this.auth.cookieCrossSite,
     });
   }
 }

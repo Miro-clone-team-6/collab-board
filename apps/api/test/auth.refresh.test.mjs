@@ -1,7 +1,14 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { test } from "node:test";
-import { createUser, credentials, readCookie, startAuthApp, USER_ID } from "./auth-app.mjs";
+import {
+  createUser,
+  credentials,
+  findCookie,
+  readCookie,
+  startAuthApp,
+  USER_ID,
+} from "./auth-app.mjs";
 
 const COOKIE = "refreshToken";
 
@@ -37,9 +44,10 @@ function createPrismaStub({ user = null, sessions = [] } = {}) {
         return { count: found.length };
       },
       create: async ({ data }) => {
-        // revokedAt в колонке по умолчанию NULL: без этого заглушка отдавала
-        // undefined, и сервис считал свежую сессию отозванной.
-        const row = { revokedAt: null, ...data };
+        // revokedAt и replacedByTokenHash в колонках по умолчанию NULL: без
+        // этого заглушка отдавала undefined, и сервис считал свежую сессию
+        // отозванной.
+        const row = { revokedAt: null, replacedByTokenHash: null, ...data };
         store.push(row);
         return row;
       },
@@ -79,13 +87,17 @@ test("refresh", async (t) => {
     assert.equal(fresh.tokenHash, sha256(second));
   });
 
-  await t.test("reusing a rotated token closes every session of the user", async (t) => {
+  await t.test("reusing a long-rotated token closes every session of the user", async (t) => {
     const prisma = createPrismaStub({ user: await createUser() });
     const request = await startAuthApp(t, prisma);
     const first = await signIn(request);
 
     const rotated = await request("POST", "/auth/refresh", { cookie: `${COOKIE}=${first}` });
     const second = readCookie(rotated.cookies, COOKIE).value;
+
+    // Старим отзыв: в пределах grace-окна повтор считается гонкой клиента,
+    // а утечкой — только позже.
+    prisma.sessions[0].revokedAt = new Date(Date.now() - 60_000);
 
     const replay = await request("POST", "/auth/refresh", { cookie: `${COOKIE}=${first}` });
     assert.equal(replay.status, 401);
@@ -97,6 +109,50 @@ test("refresh", async (t) => {
     );
     const afterLockout = await request("POST", "/auth/refresh", { cookie: `${COOKIE}=${second}` });
     assert.equal(afterLockout.status, 401, "свежий токен тоже перестаёт работать");
+  });
+
+  await t.test("a parallel retry inside the grace window keeps every session", async (t) => {
+    const prisma = createPrismaStub({ user: await createUser() });
+    const request = await startAuthApp(t, prisma);
+    const first = await signIn(request);
+
+    const rotated = await request("POST", "/auth/refresh", { cookie: `${COOKIE}=${first}` });
+    const second = readCookie(rotated.cookies, COOKIE).value;
+
+    // Тот же токен сразу вторым запросом: так ведёт себя клиент, у которого
+    // разом получили 401 несколько параллельных запросов.
+    const retry = await request("POST", "/auth/refresh", { cookie: `${COOKIE}=${first}` });
+
+    assert.equal(retry.status, 200, "гонка клиента — не утечка");
+    assert.deepEqual(Object.keys(retry.body).toSorted(), ["accessToken", "expiresIn"]);
+    assert.equal(
+      findCookie(retry.cookies, COOKIE),
+      undefined,
+      "куку не перезаписываем: у клиента уже лежит новая",
+    );
+    assert.equal(prisma.sessions.length, 2, "лишней сессии не появилось");
+
+    const alive = prisma.sessions.find((row) => row.revokedAt === null);
+    assert.ok(alive !== undefined, "сессия после ротации осталась живой");
+    assert.equal(alive.tokenHash, sha256(second));
+
+    const after = await request("POST", "/auth/refresh", { cookie: `${COOKIE}=${second}` });
+    assert.equal(after.status, 200, "новый токен продолжает работать");
+  });
+
+  await t.test("a retry racing with logout answers 401 without closing anything", async (t) => {
+    const prisma = createPrismaStub({ user: await createUser() });
+    const request = await startAuthApp(t, prisma);
+    const token = await signIn(request);
+
+    await request("POST", "/auth/logout", { cookie: `${COOKIE}=${token}` });
+    const retry = await request("POST", "/auth/refresh", { cookie: `${COOKIE}=${token}` });
+
+    assert.equal(retry.status, 401);
+    // Выход замены не оставляет, поэтому новой сессии быть не должно —
+    // но и чужие сессии закрывать не за что.
+    assert.equal(prisma.sessions.length, 1);
+    assert.equal(prisma.sessions[0].replacedByTokenHash, null);
   });
 
   await t.test("a missing or unknown cookie answers 401", async (t) => {
@@ -121,6 +177,7 @@ test("refresh", async (t) => {
           ip: null,
           expiresAt: new Date(Date.now() - 1000),
           revokedAt: null,
+          replacedByTokenHash: null,
         },
       ],
     });
