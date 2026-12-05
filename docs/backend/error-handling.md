@@ -30,4 +30,10 @@ export class UserNotFoundError extends ApplicationError {
 В `src/errors/application-error-statuses.ts` добавляется
 `["USER_NOT_FOUND", HttpStatus.NOT_FOUND]`. Сценарий выбрасывает
 `new UserNotFoundError()`. Сообщение публично, техническая причина передаётся
-через `cause`. Сейчас таблица пуста: ошибок бизнес-модулей ещё нет.
+через `cause`. Сейчас в таблице три записи, все из модуля `auth`:
+`EMAIL_ALREADY_TAKEN` → HTTP 409, `INVALID_CREDENTIALS` → HTTP 401
+и `INVALID_REFRESH_SESSION` → HTTP 401.
+
+Отказ guard'а ошибкой приложения не является: `AccessTokenGuard` бросает
+`UnauthorizedException` самого Nest, потому что это решение HTTP-слоя,
+а не сценария.
