@@ -1,6 +1,5 @@
 model Board {
   id          String    @id @default(uuid())
-  workspaceId String
   title       String
   ownerId     String
   deletedAt   DateTime?
@@ -8,13 +7,11 @@ model Board {
   createdAt   DateTime  @default(now())
   updatedAt   DateTime  @updatedAt
 
-  workspace Workspace     @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   owner     User          @relation("BoardOwner", fields: [ownerId], references: [id], onDelete: Restrict)
   deletedBy User?         @relation("BoardDeletedBy", fields: [deletedById], references: [id], onDelete: SetNull)
   members   BoardMember[]
   invites   BoardInvite[]
 
-  @@index([workspaceId, deletedAt])
-  @@index([ownerId])
+  @@index([ownerId, deletedAt])
   @@map("boards")
 }
