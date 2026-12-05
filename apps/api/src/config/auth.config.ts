@@ -2,10 +2,17 @@ import { registerAs } from "@nestjs/config";
 import { z } from "zod";
 import { readEnvFile, rootEnvFilePath } from "./env-file.js";
 
-const DURATION = /^(\d+)([smhd])$/;
+// Ноль запрещён регуляркой: срок жизни 0 дал бы expiresIn: 0, который
+// не проходит схему ответа, и вход отвечал бы 500 вместо отказа на старте.
+const DURATION = /^([1-9]\d*)([smhd])$/;
 const UNIT_MS = { s: 1_000, m: 60_000, h: 3_600_000, d: 86_400_000 } as const;
 
 const duration = z.string().regex(DURATION);
+
+const flag = z
+  .enum(["true", "false"])
+  .default("false")
+  .transform((value) => value === "true");
 
 function toMilliseconds(value: string): number {
   const match = DURATION.exec(value);
@@ -21,6 +28,7 @@ const authEnvironment = z.object({
   JWT_ACCESS_SECRET: z.string().min(32),
   JWT_ACCESS_EXPIRATION: duration.default("15m"),
   JWT_REFRESH_EXPIRATION: duration.default("30d"),
+  AUTH_COOKIE_CROSS_SITE: flag,
 });
 
 export function readAuthConfig(environment: NodeJS.ProcessEnv) {
@@ -35,6 +43,7 @@ export function readAuthConfig(environment: NodeJS.ProcessEnv) {
     accessSecret: JWT_ACCESS_SECRET,
     accessTtlMs: toMilliseconds(JWT_ACCESS_EXPIRATION),
     refreshTtlMs: toMilliseconds(JWT_REFRESH_EXPIRATION),
+    cookieCrossSite: result.data.AUTH_COOKIE_CROSS_SITE,
   };
 }
 
