@@ -1,26 +1,24 @@
+import type {
+  BoardId,
+  BoardPatch,
+  BoardSyncClientEvents,
+  BoardSyncServerEvents,
+} from "@packages/contracts";
 import { io, type Socket } from "socket.io-client";
-import type { PatchAck, ScenePatch, SceneState, ServerMessage } from "./types";
+import type { ServerMessage } from "./types";
 
 const RESPONSE_TIMEOUT = 5_000;
 
 type TransportOptions = {
-  boardId: string;
+  boardId: BoardId;
   onMessage: (message: ServerMessage) => void;
   onReconnect: () => void;
   onJoinRejected: () => void;
 };
 
-type JoinAck = { ok: true; boardId: string; snapshot: SceneState } | { ok: false };
-type ServerEvents = { patch: (patch: SceneState) => void };
-
-type ClientEvents = {
-  "board.join": (request: { boardId: string }, ack: (result: JoinAck) => void) => void;
-  patch: (patch: ScenePatch, ack: (result: PatchAck) => void) => void;
-};
-
 export function createTransport(options: TransportOptions) {
   const { origin } = new URL(process.env.NEXT_PUBLIC_API_URL || "http://localhost:3001");
-  const socket: Socket<ServerEvents, ClientEvents> = io(origin, {
+  const socket: Socket<BoardSyncServerEvents, BoardSyncClientEvents> = io(origin, {
     path: "/board-sync",
     transports: ["websocket"],
     autoConnect: false,
@@ -80,7 +78,7 @@ export function createTransport(options: TransportOptions) {
     if (isOpen()) options.onMessage({ event: "patch", data });
   });
 
-  function send(patch: ScenePatch): void {
+  function send(patch: BoardPatch): void {
     if (!isOpen()) return;
 
     const attempt = connection;

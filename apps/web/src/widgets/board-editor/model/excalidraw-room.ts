@@ -1,16 +1,17 @@
 import { CaptureUpdateAction } from "@excalidraw/excalidraw";
 import type { ExcalidrawElement } from "@excalidraw/excalidraw/element/types";
 import type { BinaryFiles, ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
+import type { BoardId } from "@packages/contracts";
 import { sameElement, sortElements, stickerId } from "./elements";
 import { createFileSync } from "./files";
 import { createRevisionState } from "./revisions";
 import { createTransport } from "./transport";
-import type { BoardConnectionStatus, ServerMessage } from "./types";
+import type { BoardConnectionStatus, ServerMessage, VersionedElement } from "./types";
 
 const SEND_INTERVAL = 60;
 
 export function connectExcalidrawRoom(
-  boardId: string,
+  boardId: BoardId,
   api: ExcalidrawImperativeAPI,
   setConnection: (status: BoardConnectionStatus) => void,
 ) {
@@ -79,10 +80,12 @@ export function connectExcalidrawRoom(
   }
 
   function applyMessage(message: ServerMessage) {
+    // Протокол сохраняет поля Excalidraw без преобразования; тип редактора нужен здесь.
+    const elements = message.data.elements as VersionedElement[];
     if (message.event === "snapshot") {
       fileSync.reset();
 
-      revisionState.applySnapshot(message.data.elements);
+      revisionState.applySnapshot(elements);
 
       fileSync.applyFiles(message.data.files);
       render();
@@ -96,7 +99,7 @@ export function connectExcalidrawRoom(
 
     const drafts = readDrafts();
     const own = message.event === "patch" && (message.own ?? false);
-    const incomingIds = revisionState.applyIncomingElements(message.data.elements, own);
+    const incomingIds = revisionState.applyIncomingElements(elements, own);
 
     if (message.event === "patch") {
       fileSync.applyFiles(message.data.files);

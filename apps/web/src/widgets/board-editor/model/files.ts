@@ -1,5 +1,10 @@
 import type { ExcalidrawElement } from "@excalidraw/excalidraw/element/types";
-import type { BinaryFiles, ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
+import type {
+  BinaryFileData,
+  BinaryFiles,
+  ExcalidrawImperativeAPI,
+} from "@excalidraw/excalidraw/types";
+import type { BoardFiles } from "@packages/contracts";
 
 export function createFileSync(api: ExcalidrawImperativeAPI) {
   const knownFiles = new Set<string>();
@@ -8,8 +13,9 @@ export function createFileSync(api: ExcalidrawImperativeAPI) {
     knownFiles.clear();
   }
 
-  function applyFiles(files: BinaryFiles): void {
-    api.addFiles(Object.values(files));
+  function applyFiles(files: BoardFiles): void {
+    // После JSON-декодирования Excalidraw использует эти строки как FileId и DataURL.
+    api.addFiles(Object.values(files) as BinaryFileData[]);
     for (const id of Object.keys(files)) knownFiles.add(id);
   }
 

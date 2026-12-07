@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { on, once } from "node:events";
 import { test } from "node:test";
 import { Test } from "@nestjs/testing";
+import { BoardJoinAckSchema, BoardLeaveAckSchema, BoardPatchAckSchema } from "@packages/contracts";
 import { io } from "socket.io-client";
 import { AppModule } from "../dist/app.module.js";
 import { configureApp } from "../dist/configure-app.js";
@@ -56,8 +57,10 @@ async function startRoom(t) {
     const patches = on(socket, "patch", { signal: AbortSignal.timeout(timeout) });
     socket.connect();
 
-    function join(boardId) {
-      return socket.timeout(timeout).emitWithAck("board.join", { boardId });
+    async function join(boardId) {
+      const ack = await socket.timeout(timeout).emitWithAck("board.join", { boardId });
+      assert.deepEqual(BoardJoinAckSchema.parse(ack), ack);
+      return ack;
     }
 
     async function receive() {
@@ -75,14 +78,18 @@ async function startRoom(t) {
       socket,
       snapshot: joined?.snapshot,
       join,
-      leave(boardId) {
-        return socket.timeout(timeout).emitWithAck("board.leave", { boardId });
+      async leave(boardId) {
+        const ack = await socket.timeout(timeout).emitWithAck("board.leave", { boardId });
+        assert.deepEqual(BoardLeaveAckSchema.parse(ack), ack);
+        return ack;
       },
       receive,
-      patch(element, baseRevision, files) {
-        return socket
+      async patch(element, baseRevision, files) {
+        const ack = await socket
           .timeout(timeout)
           .emitWithAck("patch", { changes: [{ element, baseRevision }], files });
+        assert.deepEqual(BoardPatchAckSchema.parse(ack), ack);
+        return ack;
       },
     };
   }

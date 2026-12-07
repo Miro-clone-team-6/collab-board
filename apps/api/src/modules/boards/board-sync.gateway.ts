@@ -5,27 +5,26 @@ import {
   SubscribeMessage,
   WebSocketGateway,
 } from "@nestjs/websockets";
+import {
+  type BoardId,
+  type BoardJoinAck,
+  BoardJoinSchema,
+  type BoardLeaveAck,
+  BoardLeaveSchema,
+  type BoardPatchAck,
+  type BoardSyncClientEvents,
+  type BoardSyncServerEvents,
+} from "@packages/contracts";
 import type { Socket } from "socket.io";
-import { z } from "zod";
-import { BoardSyncService, type PatchResult, type SceneState } from "./board-sync.service.js";
+import { BoardSyncService } from "./board-sync.service.js";
 
-const boardRequest = z.object({ boardId: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/) });
+const roomName = (boardId: BoardId) => `board:${boardId}`;
 
-const roomName = (boardId: string) => `board:${boardId}`;
-
-type JoinAck = { ok: true; boardId: string; snapshot: SceneState } | { ok: false };
-type LeaveAck = { ok: boolean };
-type ServerEvents = { patch: (patch: SceneState) => void };
-type ClientEvents = {
-  "board.join": (data: unknown, ack: (result: JoinAck) => void) => void;
-  "board.leave": (data: unknown, ack: (result: LeaveAck) => void) => void;
-  patch: (data: unknown, ack: (result: PatchResult) => void) => void;
-};
 type BoardSocket = Socket<
-  ClientEvents,
-  ServerEvents,
+  BoardSyncClientEvents,
+  BoardSyncServerEvents,
   Record<never, never>,
-  { boardId?: string; changingBoard?: boolean }
+  { boardId?: BoardId; changingBoard?: boolean }
 >;
 
 @WebSocketGateway({
@@ -41,9 +40,9 @@ export class BoardSyncGateway {
   async joinBoard(
     @MessageBody() data: unknown,
     @ConnectedSocket() client: BoardSocket,
-    @Ack() ack?: (result: JoinAck) => void,
+    @Ack() ack?: (result: BoardJoinAck) => void,
   ): Promise<void> {
-    const request = boardRequest.safeParse(data);
+    const request = BoardJoinSchema.safeParse(data);
     if (!request.success || client.data.changingBoard) {
       ack?.({ ok: false });
       return;
@@ -74,8 +73,8 @@ export class BoardSyncGateway {
   async leaveBoard(
     @MessageBody() data: unknown,
     @ConnectedSocket() client: BoardSocket,
-  ): Promise<LeaveAck> {
-    const request = boardRequest.safeParse(data);
+  ): Promise<BoardLeaveAck> {
+    const request = BoardLeaveSchema.safeParse(data);
     const boardId = client.data.boardId;
     if (!request.success || request.data.boardId !== boardId || client.data.changingBoard) {
       return { ok: false };
@@ -92,7 +91,7 @@ export class BoardSyncGateway {
   }
 
   @SubscribeMessage("patch")
-  updateScene(@MessageBody() data: unknown, @ConnectedSocket() sender: BoardSocket): PatchResult {
+  updateScene(@MessageBody() data: unknown, @ConnectedSocket() sender: BoardSocket): BoardPatchAck {
     const { boardId, changingBoard } = sender.data;
     if (boardId === undefined || changingBoard) return { ok: false, elements: [] };
 

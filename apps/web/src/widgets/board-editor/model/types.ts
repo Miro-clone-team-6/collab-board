@@ -1,16 +1,20 @@
 import type { ExcalidrawElement } from "@excalidraw/excalidraw/element/types";
-import type { BinaryFiles } from "@excalidraw/excalidraw/types";
+import type {
+  BoardChange,
+  BoardPatchConflict,
+  BoardSnapshot,
+  BoardVersionedElement,
+} from "@packages/contracts";
 
-export type VersionedElement = { element: ExcalidrawElement; revision: number };
-export type Change = { element: ExcalidrawElement; baseRevision: number | null };
+export type VersionedElement = Omit<BoardVersionedElement, "element"> & {
+  element: ExcalidrawElement;
+};
+export type Change = Omit<BoardChange, "element"> & { element: ExcalidrawElement };
 export type PendingPatch = { changes: Change[]; retryDeletion: boolean };
-export type SceneState = { elements: VersionedElement[]; files: BinaryFiles };
-export type ScenePatch = { changes: Change[]; files: BinaryFiles };
-export type PatchAck = { ok: true; data: SceneState } | { ok: false; elements: VersionedElement[] };
 export type ServerMessage =
-  | { event: "snapshot"; data: SceneState }
-  | { event: "patch"; data: SceneState; own?: true }
-  | { event: "conflict"; data: { elements: VersionedElement[] } };
+  | { event: "snapshot"; data: BoardSnapshot }
+  | { event: "patch"; data: BoardSnapshot; own?: true }
+  | { event: "conflict"; data: Pick<BoardPatchConflict, "elements"> };
 
 export type BoardConnectionStatus =
   | "connecting"
