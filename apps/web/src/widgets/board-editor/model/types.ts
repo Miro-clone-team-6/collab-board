@@ -17,4 +17,5 @@ export type BoardConnectionStatus =
   | "connected"
   | "syncing"
   | "reconnecting"
+  | "join-rejected"
   | "conflict";

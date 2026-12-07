@@ -20,18 +20,19 @@ const connectionIndicator = {
   connected: { label: "Доска подключена", color: "bg-emerald-500" },
   syncing: { label: "Синхронизация правок", color: "bg-amber-500" },
   reconnecting: { label: "Соединение с доской восстанавливается", color: "bg-amber-500" },
+  "join-rejected": { label: "Не удалось подключиться к доске", color: "bg-red-500" },
   conflict: { label: "Конфликт правок. Показано состояние сервера", color: "bg-red-500" },
 } satisfies Record<BoardConnectionStatus, { label: string; color: string }>;
 
-export default function ExcalidrawEditor() {
+export default function ExcalidrawEditor({ boardId }: { boardId: string }) {
   const [api, setApi] = useState<ExcalidrawImperativeAPI | null>(null);
   const [connection, setConnection] = useState<BoardConnectionStatus>("connecting");
   const { label, color } = connectionIndicator[connection];
   const { resolvedTheme } = useTheme();
 
   useEffect(() => {
-    if (api) return connectExcalidrawRoom(api, setConnection);
-  }, [api]);
+    if (api) return connectExcalidrawRoom(boardId, api, setConnection);
+  }, [api, boardId]);
 
   function addSticky() {
     if (!api) return;

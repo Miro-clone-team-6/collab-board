@@ -1,65 +1,32 @@
 import {
+  Ack,
   ConnectedSocket,
   MessageBody,
-  type OnGatewayConnection,
   SubscribeMessage,
   WebSocketGateway,
-  WebSocketServer,
 } from "@nestjs/websockets";
-import type { Server, Socket } from "socket.io";
+import type { Socket } from "socket.io";
 import { z } from "zod";
+import { BoardSyncService, type PatchResult, type SceneState } from "./board-sync.service.js";
 
-const elementSchema = z.looseObject({ id: z.string(), isDeleted: z.boolean() });
+const boardRequest = z.object({ boardId: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/) });
 
-const fileSchema = z.object({
-  id: z.string().min(1),
-  // BinaryFileData in Excalidraw 0.18.1 accepts IMAGE_MIME_TYPES and MIME_TYPES.binary.
-  mimeType: z.enum([
-    "image/svg+xml",
-    "image/png",
-    "image/jpeg",
-    "image/gif",
-    "image/webp",
-    "image/bmp",
-    "image/x-icon",
-    "image/avif",
-    "image/jfif",
-    "application/octet-stream",
-  ]),
-  dataURL: z.string(),
-  created: z.number(),
-  lastRetrieved: z.number().optional(),
-  version: z.number().optional(),
-});
+const roomName = (boardId: string) => `board:${boardId}`;
 
-const filesSchema = z
-  .record(z.string(), fileSchema)
-  .refine((files) => Object.entries(files).every(([key, file]) => file.id === key), {
-    message: "File id must match its key",
-  });
-
-const patchSchema = z.object({
-  changes: z.array(
-    z.object({
-      baseRevision: z.int().positive().nullable(),
-      element: elementSchema,
-    }),
-  ),
-  files: filesSchema,
-});
-
-type VersionedElement = { element: z.infer<typeof elementSchema>; revision: number };
-type BoardFiles = z.infer<typeof filesSchema>;
-type SceneState = { elements: VersionedElement[]; files: BoardFiles };
-type ServerEvents = {
-  snapshot: (scene: SceneState) => void;
-  patch: (patch: SceneState) => void;
-};
-type PatchAck = { ok: true; data: SceneState } | { ok: false; elements: VersionedElement[] };
+type JoinAck = { ok: true; boardId: string; snapshot: SceneState } | { ok: false };
+type LeaveAck = { ok: boolean };
+type ServerEvents = { patch: (patch: SceneState) => void };
 type ClientEvents = {
-  patch: (data: unknown, ack: (result: PatchAck) => void) => void;
+  "board.join": (data: unknown, ack: (result: JoinAck) => void) => void;
+  "board.leave": (data: unknown, ack: (result: LeaveAck) => void) => void;
+  patch: (data: unknown, ack: (result: PatchResult) => void) => void;
 };
-type BoardSocket = Socket<ClientEvents, ServerEvents>;
+type BoardSocket = Socket<
+  ClientEvents,
+  ServerEvents,
+  Record<never, never>,
+  { boardId?: string; changingBoard?: boolean }
+>;
 
 @WebSocketGateway({
   path: "/board-sync",
@@ -67,48 +34,70 @@ type BoardSocket = Socket<ClientEvents, ServerEvents>;
   // Временно для PoC сохраняем прежний лимит ws, пока файлы идут внутри patch.
   maxHttpBufferSize: 100 * 1024 * 1024,
 })
-export class BoardSyncGateway implements OnGatewayConnection {
-  @WebSocketServer()
-  server!: Server<ClientEvents, ServerEvents>;
+export class BoardSyncGateway {
+  constructor(private readonly boardSync: BoardSyncService) {}
 
-  private readonly elements = new Map<string, VersionedElement>();
-  private readonly files: BoardFiles = Object.create(null);
-  private revision = 0;
+  @SubscribeMessage("board.join")
+  async joinBoard(
+    @MessageBody() data: unknown,
+    @ConnectedSocket() client: BoardSocket,
+    @Ack() ack?: (result: JoinAck) => void,
+  ): Promise<void> {
+    const request = boardRequest.safeParse(data);
+    if (!request.success || client.data.changingBoard) {
+      ack?.({ ok: false });
+      return;
+    }
 
-  handleConnection(client: BoardSocket) {
-    client.emit("snapshot", { elements: [...this.elements.values()], files: this.files });
+    const { boardId } = request.data;
+    client.data.changingBoard = true;
+    try {
+      const previousBoard = client.data.boardId;
+      if (previousBoard !== boardId) {
+        if (previousBoard !== undefined) {
+          await client.leave(roomName(previousBoard));
+          delete client.data.boardId;
+        }
+        if (!client.connected) return;
+        await client.join(roomName(boardId));
+      }
+      if (!client.connected) return;
+      client.data.boardId = boardId;
+      // Снимок и ACK отправляются вместе, чтобы следующая правка пришла после снимка.
+      ack?.({ ok: true, boardId, snapshot: this.boardSync.getSnapshot(boardId) });
+    } finally {
+      client.data.changingBoard = false;
+    }
+  }
+
+  @SubscribeMessage("board.leave")
+  async leaveBoard(
+    @MessageBody() data: unknown,
+    @ConnectedSocket() client: BoardSocket,
+  ): Promise<LeaveAck> {
+    const request = boardRequest.safeParse(data);
+    const boardId = client.data.boardId;
+    if (!request.success || request.data.boardId !== boardId || client.data.changingBoard) {
+      return { ok: false };
+    }
+
+    client.data.changingBoard = true;
+    try {
+      await client.leave(roomName(boardId));
+      delete client.data.boardId;
+      return { ok: true };
+    } finally {
+      client.data.changingBoard = false;
+    }
   }
 
   @SubscribeMessage("patch")
-  updateScene(@MessageBody() data: unknown, @ConnectedSocket() sender: BoardSocket): PatchAck {
-    const result = patchSchema.safeParse(data);
-    if (!result.success) {
-      return { ok: false, elements: [] };
-    }
+  updateScene(@MessageBody() data: unknown, @ConnectedSocket() sender: BoardSocket): PatchResult {
+    const { boardId, changingBoard } = sender.data;
+    if (boardId === undefined || changingBoard) return { ok: false, elements: [] };
 
-    const { changes, files } = result.data;
-    const ids = new Set(changes.map(({ element }) => element.id));
-    // Пакет применяется атомарно, чтобы стикер и его подпись менялись вместе.
-    if (
-      ids.size !== changes.length ||
-      changes.some(
-        ({ element, baseRevision }) =>
-          (this.elements.get(element.id)?.revision ?? null) !== baseRevision,
-      )
-    ) {
-      const elements = [...ids].flatMap((id) => this.elements.get(id) ?? []);
-      return { ok: false, elements };
-    }
-
-    const revision = ++this.revision;
-    const elements = changes.map(({ element }) => {
-      const entry = { element, revision };
-      this.elements.set(element.id, entry);
-      return entry;
-    });
-    Object.assign(this.files, files);
-    const patch = { elements, files };
-    this.server.except(sender.id).emit("patch", patch);
-    return { ok: true, data: patch };
+    const result = this.boardSync.applyPatch(boardId, data);
+    if (result.ok) sender.to(roomName(boardId)).emit("patch", result.data);
+    return result;
   }
 }

@@ -20,6 +20,7 @@ const element = { id: "image-element", isDeleted: false, type: "image", fileId: 
 const updatedElement = { ...element, x: 100 };
 
 const timeout = 5_000;
+const emptySnapshot = { elements: [], files: {} };
 
 async function listen(port = 0) {
   const module = await Test.createTestingModule({ imports: [AppModule] })
@@ -42,7 +43,7 @@ async function startRoom(t) {
     await app?.close();
   });
 
-  async function connect() {
+  async function connect(boardId = "default") {
     const socket = io(url, {
       autoConnect: false,
       forceNew: true,
@@ -51,18 +52,32 @@ async function startRoom(t) {
       reconnectionDelay: 50,
     });
     sockets.push(socket);
-    const snapshot = once(socket, "snapshot", { signal: AbortSignal.timeout(timeout) });
+    const connected = once(socket, "connect", { signal: AbortSignal.timeout(timeout) });
     const patches = on(socket, "patch", { signal: AbortSignal.timeout(timeout) });
     socket.connect();
+
+    function join(boardId) {
+      return socket.timeout(timeout).emitWithAck("board.join", { boardId });
+    }
 
     async function receive() {
       const { value } = await patches.next();
       return value[0];
     }
 
+    await connected;
+    const joined = boardId === null ? undefined : await join(boardId);
+    if (joined) {
+      assert.equal(joined.ok, true);
+      assert.equal(joined.boardId, boardId);
+    }
     return {
       socket,
-      snapshot: (await snapshot)[0],
+      snapshot: joined?.snapshot,
+      join,
+      leave(boardId) {
+        return socket.timeout(timeout).emitWithAck("board.leave", { boardId });
+      },
       receive,
       patch(element, baseRevision, files) {
         return socket
@@ -96,6 +111,9 @@ test("the API serves HTTP and accepts board patches on the same port", async (t)
 
   assert.deepEqual(await sender.patch(rectangle, null, {}), { ok: true, data });
   assert.deepEqual(await peer.receive(), data);
+  const moved = { elements: [{ element: { ...rectangle, x: 200 }, revision: 2 }], files: {} };
+  assert.deepEqual(await peer.patch(moved.elements[0].element, 1, {}), { ok: true, data: moved });
+  assert.deepEqual(await sender.receive(), moved);
 });
 
 test("BoardSyncGateway accepts a linked move atomically and rejects the competing stale move", async (t) => {
@@ -153,19 +171,135 @@ test("BoardSyncGateway accepts a linked move atomically and rejects the competin
 
 test("BoardSyncGateway sends a new snapshot when Socket.IO reconnects after restart", async (t) => {
   const { connect, restart } = await startRoom(t);
-  const sender = await connect();
+  const sender = await connect("restart-board");
   assert.equal((await sender.patch(element, null, {})).ok, true);
 
   const originalId = sender.socket.id;
-  const snapshot = once(sender.socket, "snapshot", { signal: AbortSignal.timeout(timeout) });
+  const reconnected = once(sender.socket, "connect", { signal: AbortSignal.timeout(timeout) });
   await restart();
+  await reconnected;
 
-  assert.deepEqual((await snapshot)[0], { elements: [], files: {} });
+  assert.deepEqual(await sender.join("restart-board"), {
+    ok: true,
+    boardId: "restart-board",
+    snapshot: emptySnapshot,
+  });
   assert.notEqual(sender.socket.id, originalId);
   assert.deepEqual(await sender.patch(updatedElement, null, {}), {
     ok: true,
     data: { elements: [{ element: updatedElement, revision: 1 }], files: {} },
   });
+});
+
+test("boards isolate broadcasts, element IDs, files and revisions", async (t) => {
+  const { connect } = await startRoom(t);
+  const first = await connect("first");
+  const second = await connect("second");
+  const secondPeer = await connect("second");
+  const firstFiles = { [file.id]: file };
+  const secondFiles = { [file.id]: fileWithMetadata };
+
+  assert.equal((await first.patch(element, null, firstFiles)).ok, true);
+  assert.equal((await first.patch(updatedElement, 1, {})).ok, true);
+  assert.deepEqual(second.snapshot, emptySnapshot);
+
+  const expected = { elements: [{ element, revision: 1 }], files: secondFiles };
+  // A boardId in patch cannot change the destination selected by board.join.
+  const result = await second.socket.timeout(timeout).emitWithAck("patch", {
+    boardId: "first",
+    changes: [{ element, baseRevision: null }],
+    files: secondFiles,
+  });
+  assert.deepEqual(result, { ok: true, data: expected });
+  assert.deepEqual(await secondPeer.receive(), expected);
+  const firstPeer = await connect("first");
+  const latest = { ...updatedElement, x: 300 };
+  const firstPatch = { elements: [{ element: latest, revision: 3 }], files: {} };
+  assert.deepEqual(await firstPeer.patch(latest, 2, {}), { ok: true, data: firstPatch });
+  assert.deepEqual(await first.receive(), firstPatch);
+
+  assert.deepEqual((await connect("first")).snapshot, { ...firstPatch, files: firstFiles });
+  assert.deepEqual((await connect("second")).snapshot, expected);
+});
+
+test("a socket can only patch its joined board and stops receiving updates after switching or leaving", async (t) => {
+  const { connect } = await startRoom(t);
+  const client = await connect(null);
+  const first = await connect("first");
+  const second = await connect("second");
+  const rejected = { ok: false, elements: [] };
+  assert.deepEqual(await client.patch(element, null, {}), rejected);
+
+  const patchFirst = await first.patch(element, null, {});
+  assert.deepEqual(await client.join("first"), {
+    ok: true,
+    boardId: "first",
+    snapshot: patchFirst.data,
+  });
+  assert.deepEqual(await client.join("second"), {
+    ok: true,
+    boardId: "second",
+    snapshot: emptySnapshot,
+  });
+  assert.deepEqual(await client.leave("first"), { ok: false });
+  assert.equal((await first.patch(updatedElement, 1, {})).ok, true);
+
+  const patchSecond = await second.patch(element, null, {});
+  assert.equal(patchSecond.ok, true);
+  assert.deepEqual(await client.receive(), patchSecond.data);
+  assert.deepEqual(await client.leave("second"), { ok: true });
+  assert.deepEqual(await client.patch(updatedElement, 1, {}), rejected);
+  assert.equal((await second.patch(updatedElement, 1, {})).ok, true);
+
+  const third = await connect("third");
+  await client.join("third");
+  const patchThird = await third.patch({ ...element, id: "third-element" }, null, {});
+  assert.deepEqual(await client.receive(), patchThird.data);
+});
+
+test("rejoining after the last socket reconnects restores its board and revision", async (t) => {
+  const { connect } = await startRoom(t);
+  const client = await connect("retained");
+  const { socket } = client;
+  const files = { [file.id]: file };
+  const originalId = socket.id;
+  assert.equal((await client.patch(element, null, files)).ok, true);
+
+  const reconnected = once(socket, "connect", { signal: AbortSignal.timeout(timeout) });
+  socket.io.engine.close();
+  await reconnected;
+  assert.notEqual(socket.id, originalId);
+  assert.deepEqual(await client.patch(updatedElement, 1, {}), { ok: false, elements: [] });
+  assert.deepEqual(await client.join("retained"), {
+    ok: true,
+    boardId: "retained",
+    snapshot: { elements: [{ element, revision: 1 }], files },
+  });
+  assert.deepEqual(await client.patch(updatedElement, 1, {}), {
+    ok: true,
+    data: { elements: [{ element: updatedElement, revision: 2 }], files: {} },
+  });
+});
+
+test("invalid board IDs are rejected without changing membership", async (t) => {
+  const { connect } = await startRoom(t);
+  const client = await connect("valid-Board_1");
+  for (const boardId of [
+    undefined,
+    null,
+    123,
+    "",
+    " ",
+    "board:other",
+    "x/y",
+    "x\n",
+    "a".repeat(65),
+  ]) {
+    assert.deepEqual(await client.join(boardId), { ok: false });
+    assert.deepEqual(await client.leave(boardId), { ok: false });
+  }
+  assert.equal((await client.patch(element, null, {})).ok, true);
+  assert.equal((await connect("valid-Board_1")).snapshot.elements.length, 1);
 });
 
 for (const [name, validFile] of [

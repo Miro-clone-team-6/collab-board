@@ -4,16 +4,17 @@ import type { PatchAck, ScenePatch, SceneState, ServerMessage } from "./types";
 const RESPONSE_TIMEOUT = 5_000;
 
 type TransportOptions = {
+  boardId: string;
   onMessage: (message: ServerMessage) => void;
   onReconnect: () => void;
+  onJoinRejected: () => void;
 };
 
-type ServerEvents = {
-  snapshot: (scene: SceneState) => void;
-  patch: (patch: SceneState) => void;
-};
+type JoinAck = { ok: true; boardId: string; snapshot: SceneState } | { ok: false };
+type ServerEvents = { patch: (patch: SceneState) => void };
 
 type ClientEvents = {
+  "board.join": (request: { boardId: string }, ack: (result: JoinAck) => void) => void;
   patch: (patch: ScenePatch, ack: (result: PatchAck) => void) => void;
 };
 
@@ -26,14 +27,16 @@ export function createTransport(options: TransportOptions) {
     forceNew: true,
     timeout: RESPONSE_TIMEOUT,
   });
-  let snapshotTimer: ReturnType<typeof setTimeout> | undefined;
+  let connection = 0;
+  let joined = false;
 
   function reconnect() {
     socket.disconnect().connect();
   }
 
   function clearPendingTransport() {
-    clearTimeout(snapshotTimer);
+    connection++;
+    joined = false;
     // Socket.IO может буферизовать emit при истёкшем heartbeat до события disconnect.
     // Удаляем пакеты до очистки ACK в Socket.IO и до повторной отправки буфера.
     socket.sendBuffer.length = 0;
@@ -44,22 +47,45 @@ export function createTransport(options: TransportOptions) {
     options.onReconnect();
   }
 
+  function isCurrentConnection(attempt: number) {
+    return socket.connected && attempt === connection;
+  }
+
+  function isOpen() {
+    return socket.connected && joined;
+  }
+
   socket.on("connect", () => {
-    snapshotTimer = setTimeout(reconnect, RESPONSE_TIMEOUT);
+    const attempt = ++connection;
+    const { boardId } = options;
+    socket.timeout(RESPONSE_TIMEOUT).emit("board.join", { boardId }, (error, ack) => {
+      if (!isCurrentConnection(attempt)) return;
+      if (error) {
+        reconnect();
+        return;
+      }
+      if (!ack?.ok || ack.boardId !== boardId) {
+        socket.disconnect();
+        options.onJoinRejected();
+        return;
+      }
+
+      options.onMessage({ event: "snapshot", data: ack.snapshot });
+      joined = isCurrentConnection(attempt);
+    });
   });
   socket.on("connect_error", handleConnectionLoss);
   socket.on("disconnect", handleConnectionLoss);
-  socket.on("snapshot", (data) => {
-    clearTimeout(snapshotTimer);
-    options.onMessage({ event: "snapshot", data });
+  socket.on("patch", (data) => {
+    if (isOpen()) options.onMessage({ event: "patch", data });
   });
-  socket.on("patch", (data) => options.onMessage({ event: "patch", data }));
 
   function send(patch: ScenePatch): void {
-    if (!socket.connected) return;
+    if (!isOpen()) return;
 
+    const attempt = connection;
     socket.timeout(RESPONSE_TIMEOUT).emit("patch", patch, (error, ack) => {
-      if (!socket.connected) return;
+      if (!isCurrentConnection(attempt)) return;
       if (error) {
         reconnect();
         return;
@@ -72,7 +98,7 @@ export function createTransport(options: TransportOptions) {
 
   return {
     connect: () => socket.connect(),
-    isOpen: () => socket.connected,
+    isOpen,
     send,
     dispose() {
       clearPendingTransport();

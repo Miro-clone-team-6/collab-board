@@ -10,6 +10,7 @@ import type { BoardConnectionStatus, ServerMessage } from "./types";
 const SEND_INTERVAL = 60;
 
 export function connectExcalidrawRoom(
+  boardId: string,
   api: ExcalidrawImperativeAPI,
   setConnection: (status: BoardConnectionStatus) => void,
 ) {
@@ -21,8 +22,10 @@ export function connectExcalidrawRoom(
   const revisionState = createRevisionState();
 
   const transport = createTransport({
+    boardId,
     onMessage: applyMessage,
     onReconnect: handleReconnect,
+    onJoinRejected: () => setConnection("join-rejected"),
   });
 
   function readDrafts() {
