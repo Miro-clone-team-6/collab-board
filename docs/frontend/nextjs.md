@@ -15,7 +15,7 @@
 а экран собирается в слайсе страницы из виджетов, фич и сущностей:
 
 ```text
-app/boards/page.tsx → src/_pages/boards → widgets/header, widgets/board-list → entities/board
+app/boards/page.tsx → src/_pages/boards → widgets/sidebar, widgets/navbar, widgets/board-list → entities/board
 ```
 
 `app/layout.tsx` подключает глобальные стили (`src/_app/styles/globals.css`) и провайдеры

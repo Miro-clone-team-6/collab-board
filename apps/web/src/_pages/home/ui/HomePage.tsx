@@ -6,7 +6,8 @@ import { getBoards } from "@/entities/board";
 import { getCurrentUser } from "@/entities/user";
 import { getHealth } from "@/shared/api/get-health";
 import { BoardList } from "@/widgets/board-list";
-import { Header } from "@/widgets/header";
+import { Navbar } from "@/widgets/navbar";
+import { Sidebar } from "@/widgets/sidebar";
 
 export function HomePage() {
   const { data, isLoading, error } = useQuery({
@@ -17,32 +18,35 @@ export function HomePage() {
   const recentBoards = getBoards().slice(0, 2);
 
   return (
-    <div className="min-h-screen bg-background text-foreground">
-      <Header />
-      <main className="mx-auto flex max-w-5xl flex-col gap-8 p-6">
-        <h1 className="text-3xl font-extrabold tracking-tight">Привет, {user.name}</h1>
+    <div className="flex min-h-screen bg-canvas-bg text-foreground">
+      <Sidebar />
+      <div className="flex min-w-0 flex-1 flex-col">
+        <Navbar />
+        <main className="mx-auto flex w-full max-w-5xl flex-1 flex-col gap-8 p-6">
+          <h1 className="text-3xl font-extrabold tracking-tight">Привет, {user.name}</h1>
 
-        <section className="flex flex-col gap-3">
-          <div className="flex items-center justify-between">
-            <h2 className="text-lg font-semibold">Недавние доски</h2>
-            <Link href="/boards" className="text-sm underline">
-              Все доски
-            </Link>
-          </div>
-          <BoardList boards={recentBoards} />
-        </section>
+          <section className="flex flex-col gap-3">
+            <div className="flex items-center justify-between">
+              <h2 className="text-lg font-semibold">Недавние доски</h2>
+              <Link href="/boards" className="text-sm underline">
+                Все доски
+              </Link>
+            </div>
+            <BoardList boards={recentBoards} />
+          </section>
 
-        <section className="rounded-lg border p-4 text-sm">
-          <p className="font-semibold">Статус бэкенда через TanStack Query:</p>
-          {isLoading && <p className="text-muted-foreground">Загрузка...</p>}
-          {error ? <p className="text-red-500">Ошибка подключения к API</p> : null}
-          {data ? (
-            <p className="text-emerald-500 font-mono mt-1">
-              Status: {data.status} | DB: {data.database} | Uptime: {Math.round(data.uptime)}s
-            </p>
-          ) : null}
-        </section>
-      </main>
+          <section className="rounded-lg border p-4 text-sm">
+            <p className="font-semibold">Статус бэкенда через TanStack Query:</p>
+            {isLoading && <p className="text-muted-foreground">Загрузка...</p>}
+            {error ? <p className="text-red-500">Ошибка подключения к API</p> : null}
+            {data ? (
+              <p className="mt-1 font-mono text-emerald-500">
+                Status: {data.status} | DB: {data.database} | Uptime: {Math.round(data.uptime)}s
+              </p>
+            ) : null}
+          </section>
+        </main>
+      </div>
     </div>
   );
 }

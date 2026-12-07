@@ -1,17 +1,21 @@
 import { getBoards } from "@/entities/board";
 import { BoardList } from "@/widgets/board-list";
-import { Header } from "@/widgets/header";
+import { Navbar } from "@/widgets/navbar";
+import { Sidebar } from "@/widgets/sidebar";
 
 export function BoardsPage() {
   const boards = getBoards();
 
   return (
-    <div className="min-h-screen bg-background text-foreground">
-      <Header />
-      <main className="mx-auto flex max-w-5xl flex-col gap-6 p-6">
-        <h1 className="text-3xl font-extrabold tracking-tight">Доски</h1>
-        <BoardList boards={boards} />
-      </main>
+    <div className="flex min-h-screen bg-canvas-bg text-foreground">
+      <Sidebar />
+      <div className="flex min-w-0 flex-1 flex-col">
+        <Navbar />
+        <main className="mx-auto flex w-full max-w-5xl flex-1 flex-col gap-6 p-6">
+          <h1 className="text-3xl font-extrabold tracking-tight">Доски</h1>
+          <BoardList boards={boards} />
+        </main>
+      </div>
     </div>
   );
 }
