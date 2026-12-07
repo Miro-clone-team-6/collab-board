@@ -1,5 +1,6 @@
 import type { INestApplication } from "@nestjs/common";
 import type { ConfigType } from "@nestjs/config";
+import { IoAdapter } from "@nestjs/platform-socket.io";
 import { DocumentBuilder, SwaggerModule } from "@nestjs/swagger";
 import cookieParser from "cookie-parser";
 import helmet from "helmet";
@@ -9,6 +10,7 @@ import { httpConfig } from "./config/http.config.js";
 export function configureApp(app: INestApplication): void {
   const { isProduction, allowedOrigins } = app.get<ConfigType<typeof httpConfig>>(httpConfig.KEY);
 
+  app.useWebSocketAdapter(new IoAdapter(app));
   app.setGlobalPrefix("api/v1");
 
   // В dev CSP отключён, иначе не работают скрипты Swagger UI.

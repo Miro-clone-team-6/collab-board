@@ -2,10 +2,11 @@ import "reflect-metadata";
 import assert from "node:assert/strict";
 import { on, once } from "node:events";
 import { test } from "node:test";
-import { IoAdapter } from "@nestjs/platform-socket.io";
 import { Test } from "@nestjs/testing";
 import { io } from "socket.io-client";
-import { BoardSyncGateway } from "../dist/modules/boards/board-sync.gateway.js";
+import { AppModule } from "../dist/app.module.js";
+import { configureApp } from "../dist/configure-app.js";
+import { PrismaService } from "../dist/prisma/prisma.service.js";
 
 const file = {
   id: "image-file",
@@ -21,9 +22,12 @@ const updatedElement = { ...element, x: 100 };
 const timeout = 5_000;
 
 async function listen(port = 0) {
-  const module = await Test.createTestingModule({ providers: [BoardSyncGateway] }).compile();
+  const module = await Test.createTestingModule({ imports: [AppModule] })
+    .overrideProvider(PrismaService)
+    .useValue({ $queryRaw: async () => [{ "?column?": 1 }] })
+    .compile();
   const app = module.createNestApplication({ logger: false });
-  app.useWebSocketAdapter(new IoAdapter(app));
+  configureApp(app);
   await app.listen(port, "127.0.0.1");
   return app;
 }
@@ -74,13 +78,19 @@ async function startRoom(t) {
     app = await listen(Number(port));
   }
 
-  return { connect, restart };
+  return { connect, restart, url };
 }
 
-test("BoardSyncGateway accepts an empty file dictionary", async (t) => {
-  const { connect } = await startRoom(t);
+test("the API serves HTTP and accepts board patches on the same port", async (t) => {
+  const { connect, url } = await startRoom(t);
   const sender = await connect();
   const peer = await connect();
+  const health = await fetch(new URL("/api/v1/health", url));
+  assert.equal(health.status, 200);
+  const { status, database } = await health.json();
+  assert.equal(status, "ok");
+  assert.equal(database, "connected");
+
   const rectangle = { id: "rectangle", type: "rectangle", isDeleted: false };
   const data = { elements: [{ element: rectangle, revision: 1 }], files: {} };
 

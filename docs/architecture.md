@@ -7,11 +7,11 @@
 
 ```text
 Браузер → Next.js /api/* → NestJS /api/v1/* → PostgreSQL
-                              ↑
-                     packages/contracts
+Браузер → Socket.IO /board-sync → NestJS BoardsModule
 ```
 
-- Web обращается к API только по HTTP через прокси Next. К БД и коду API доступа нет.
+- REST-запросы идут через прокси Next. Редактор подключается напрямую к `/board-sync`
+  на том же сервере NestJS. Доступ к PostgreSQL есть только у API.
 - Общий код приложений — только через `packages/*`: схемы запросов и ответов лежат
   в `packages/contracts`. Пакеты не импортируют код из `apps/`.
 

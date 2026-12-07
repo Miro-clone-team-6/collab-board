@@ -5,6 +5,7 @@ import { databaseConfig } from "./config/database.config.js";
 import { envFilePath } from "./config/env-file.js";
 import { httpConfig } from "./config/http.config.js";
 import { HttpExceptionFilter } from "./errors/http-exception.filter.js";
+import { BoardsModule } from "./modules/boards/boards.module.js";
 import { HealthModule } from "./modules/health/health.module.js";
 import { UsersModule } from "./modules/users/users.module.js";
 import { PrismaModule } from "./prisma/prisma.module.js";
@@ -19,6 +20,7 @@ import { PrismaModule } from "./prisma/prisma.module.js";
     PrismaModule,
     HealthModule,
     UsersModule,
+    BoardsModule,
   ],
   providers: [{ provide: APP_FILTER, useClass: HttpExceptionFilter }],
 })
