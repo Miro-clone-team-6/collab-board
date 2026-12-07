@@ -12,6 +12,15 @@ import {
 
 const COOKIE = "refreshToken";
 
+function deferred() {
+  let resolve;
+  const promise = new Promise((settle) => {
+    resolve = settle;
+  });
+
+  return { promise, resolve };
+}
+
 function sha256(value) {
   return createHash("sha256").update(value).digest("hex");
 }
@@ -107,7 +116,7 @@ test("refresh", async (t) => {
     assert.equal(afterLockout.status, 401, "свежий токен тоже перестаёт работать");
   });
 
-  await t.test("a parallel retry inside the grace window keeps every session", async (t) => {
+  await t.test("a repeated token inside the grace window keeps every session", async (t) => {
     const prisma = createPrismaStub({ user: await createUser() });
     const request = await startAuthApp(t, prisma);
     const first = await signIn(request);
@@ -131,6 +140,53 @@ test("refresh", async (t) => {
     assert.equal(alive.tokenHash, sha256(second));
 
     const after = await request("POST", "/auth/refresh", { cookie: `${COOKIE}=${second}` });
+    assert.equal(after.status, 200, "новый токен продолжает работать");
+  });
+
+  await t.test("two parallel requests with one cookie both answer 200", async (t) => {
+    const prisma = createPrismaStub({ user: await createUser() });
+    const request = await startAuthApp(t, prisma);
+    const first = await signIn(request);
+
+    // Держим транзакции, пока оба запроса не прочитают живую сессию: без этого
+    // второй успеет прийти уже к отозванной строке, и гонки не выйдет.
+    const bothRead = deferred();
+    let reads = 0;
+    const { findUnique } = prisma.refreshSession;
+    prisma.refreshSession.findUnique = async (args) => {
+      const row = await findUnique(args);
+      if (args.where.tokenHash === sha256(first) && ++reads === 2) bothRead.resolve();
+      return row;
+    };
+    const { $transaction } = prisma;
+    prisma.$transaction = async (callback) => {
+      await bothRead.promise;
+      return $transaction(callback);
+    };
+
+    const answers = await Promise.all([
+      request("POST", "/auth/refresh", { cookie: `${COOKIE}=${first}` }),
+      request("POST", "/auth/refresh", { cookie: `${COOKIE}=${first}` }),
+    ]);
+
+    for (const { status, body } of answers) {
+      assert.equal(status, 200, "гонка параллельных запросов — не утечка");
+      assert.deepEqual(Object.keys(body).toSorted(), ["accessToken", "expiresIn"]);
+    }
+
+    assert.equal(prisma.sessions.length, 2, "ротация проходит ровно один раз");
+    const alive = prisma.sessions.filter((row) => row.revokedAt === null);
+    assert.equal(alive.length, 1, "живой остаётся одна сессия");
+
+    const issued = answers
+      .map(({ cookies }) => findCookie(cookies, COOKIE))
+      .filter((cookie) => cookie !== undefined);
+    assert.equal(issued.length, 1, "куку ставит только победитель ротации");
+    assert.equal(alive[0].tokenHash, sha256(readCookie(issued, COOKIE).value));
+
+    const after = await request("POST", "/auth/refresh", {
+      cookie: `${COOKIE}=${readCookie(issued, COOKIE).value}`,
+    });
     assert.equal(after.status, 200, "новый токен продолжает работать");
   });
 

@@ -89,17 +89,7 @@ export class AuthService {
     const session = await this.prisma.refreshSession.findUnique({ where: { tokenHash } });
     if (session === null) throw new InvalidRefreshSessionError();
 
-    if (session.revokedAt !== null) {
-      if (Date.now() - session.revokedAt.getTime() <= REPLAY_GRACE_MS) {
-        const replacement = await this.activeSession(session.replacedByTokenHash);
-        if (replacement === null) throw new InvalidRefreshSessionError();
-
-        return this.issueSession(replacement.userId);
-      }
-
-      await this.revokeUserSessions(session.userId);
-      throw new InvalidRefreshSessionError();
-    }
+    if (session.revokedAt !== null) return this.replaySession(tokenHash);
 
     if (session.expiresAt.getTime() <= Date.now()) throw new InvalidRefreshSessionError();
 
@@ -121,7 +111,9 @@ export class AuthService {
       return true;
     });
 
-    if (!rotated) throw new InvalidRefreshSessionError();
+    // Ротацию выиграл параллельный запрос: при чтении сессия была живой, но её
+    // отозвали до транзакции. Для клиента это та же гонка, что и повтор токена.
+    if (!rotated) return this.replaySession(tokenHash);
 
     return this.issueSession(user.id, refresh);
   }
@@ -133,6 +125,24 @@ export class AuthService {
       where: { tokenHash: hashRefreshToken(token), revokedAt: null },
       data: { revokedAt: new Date() },
     });
+  }
+
+  // Токен уже обменяли. Внутри grace-окна отдаём access-токен сессии, которая
+  // его заменила, и не трогаем куку: у клиента она уже новая. За окном повтор
+  // означает утечку, поэтому закрываются все сессии пользователя.
+  private async replaySession(tokenHash: string): Promise<SessionResult> {
+    const session = await this.prisma.refreshSession.findUnique({ where: { tokenHash } });
+    if (session === null || session.revokedAt === null) throw new InvalidRefreshSessionError();
+
+    if (Date.now() - session.revokedAt.getTime() > REPLAY_GRACE_MS) {
+      await this.revokeUserSessions(session.userId);
+      throw new InvalidRefreshSessionError();
+    }
+
+    const replacement = await this.activeSession(session.replacedByTokenHash);
+    if (replacement === null) throw new InvalidRefreshSessionError();
+
+    return this.issueSession(replacement.userId);
   }
 
   private async activeSession(tokenHash: string | null) {
