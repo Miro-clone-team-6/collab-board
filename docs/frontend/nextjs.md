@@ -40,10 +40,20 @@ health-запроса: это заглушка, а не образец.
 
 ## Запросы к API
 
-`next.config.ts` проксирует `/api/*` на адрес из `API_INTERNAL_URL`, затем
-из `NEXT_PUBLIC_API_URL`, с резервным адресом `http://localhost:3001`. При сборке
-Docker-образа используется `http://api:3001`. Клиент обращается к своему origin
-по относительному пути (`/api/v1/health`), поэтому CORS не нужен.
+`next.config.ts` направляет `/api/*` в NestJS и проксирует WebSocket Upgrade
+с `/board-sync` на путь Engine.IO `/board-sync/`. Socket.IO в браузере использует
+origin страницы. Публичный путь без конечного слеша проходит через правило rewrite
+без перенаправления Next.js.
+
+`API_INTERNAL_URL` задаёт адрес NestJS со стороны Next.js. Локально по умолчанию
+это `http://localhost:3001`. Compose и релизная сборка передают
+`http://api:3001` как аргумент сборки web-образа. Standalone сохраняет адрес
+в конфигурации при сборке, поэтому для смены адреса нужно пересобрать web-образ.
+`NEXT_PUBLIC_API_URL` поддерживается как резервное значение для старых локальных настроек.
+
+Для внешнего HTTPS развертывание должно направлять HTTP и WebSocket Upgrade
+на порт web через TLS-прокси. Редактор на HTTPS-странице автоматически использует
+`wss://` с тем же хостом и портом. Базовый Compose обслуживает HTTP на loopback.
 
 Пакеты монорепозитория web берёт из исходников: Next компилирует их по списку
 `transpilePackages` в `next.config.ts`. Новый пакет, который импортирует web,
@@ -61,7 +71,7 @@ Docker-образа используется `http://api:3001`. Клиент о�
 | `tsconfig.json` | Алиас `@/*` → `src/*` |
 | `postcss.config.mjs` | Реэкспорт PostCSS-конфига из `@packages/ui` |
 | `steiger.config.ts` | Правила FSD для `pnpm lint:fsd` |
-| `.env.example` | `NEXT_PUBLIC_API_URL` — адрес API для прокси; `NEXT_PUBLIC_APP_URL` в коде пока не используется |
+| `.env.example` | `API_INTERNAL_URL` задаёт адрес API для прокси Next.js |
 
 ## Добавить страницу
 

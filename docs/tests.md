@@ -156,6 +156,26 @@ workspace: один прогон без watch-режима, с необходи�
 подключаем отдельными командами с явно описанной подготовкой окружения;
 быстрый прогон их не заменяет.
 
+## Проверить контейнеры локально
+
+После `pnpm install` запустить smoke test из корня репозитория. Он создаёт отдельный
+Compose-проект и публикует только порт web на `127.0.0.1:13000`.
+
+```bash
+(
+  export COMPOSE_FILE=docker-compose.yml:docker-compose.smoke.yml
+  export COMPOSE_PROJECT_NAME=collab-smoke-local
+  export POSTGRES_USER=smoke POSTGRES_PASSWORD=smoke-local POSTGRES_DB=collab_smoke
+  export SMOKE_WEB_PORT=13000
+  trap 'docker compose down' EXIT
+  docker compose up --build -d --wait && node scripts/smoke-containers.mjs
+)
+```
+
+Smoke test проверяет главную страницу, статику, REST, миграцию PostgreSQL и обмен
+правками двух Socket.IO-клиентов через публичный порт Next.js. После прогона
+Compose останавливает временные контейнеры и сохраняет volume.
+
 ## Проверка на ревью и при работе с ИИ
 
 Человек проверяет:

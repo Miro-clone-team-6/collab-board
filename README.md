@@ -9,7 +9,7 @@
 
 ## Быстрый старт
 
-Нужны Node.js 26.x (версия задана в `.nvmrc`), pnpm 12.18.0 и Docker для PostgreSQL.
+Нужны Node.js 26.x (версия задана в `.nvmrc`), pnpm 12.18.0 и PostgreSQL.
 
 Установить и выбрать Node через nvm, затем установить pnpm (Corepack не входит в Node.js 26):
 
@@ -37,6 +37,9 @@ pnpm db:seed       # тестовые данные
 pnpm dev           # сборка зависимых пакетов, web :3000, api :3001
 ```
 
+Для запуска без Docker используйте локальный PostgreSQL и пропустите `pnpm infra:up`.
+Укажите параметры подключения в корневом `.env` или `DATABASE_URL` в `apps/api/.env`.
+
 | Что | Где |
 |---|---|
 | Web | http://localhost:3000 |
@@ -49,8 +52,12 @@ pnpm dev           # сборка зависимых пакетов, web :3000, 
 docker compose up --build -d --wait
 ```
 
-Откройте http://localhost:3000. Next.js перенаправляет запросы к `/api/*`
-в NestJS внутри сети Compose. API и PostgreSQL не публикуют порты на хосте.
+Откройте http://localhost:3000/board. Порт 3000 обслуживает редактор, REST `/api/*`
+и WebSocket `/board-sync`. Next.js направляет REST и WebSocket в NestJS внутри сети Compose.
+API и PostgreSQL не публикуют порты на хосте.
+
+Health check доступен по адресу http://localhost:3000/api/v1/health.
+Проверка редактора в трёх вкладках описана в [инструкции синхронизации](docs/frontend/excalidraw-poc.md#запустить-и-проверить).
 
 `pnpm infra:up` запускает только PostgreSQL и публикует его порт на `127.0.0.1`
 для API и Prisma CLI, запущенных на хосте.

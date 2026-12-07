@@ -17,9 +17,10 @@ type TransportOptions = {
 };
 
 export function createTransport(options: TransportOptions) {
-  const { origin } = new URL(process.env.NEXT_PUBLIC_API_URL || "http://localhost:3001");
-  const socket: Socket<BoardSyncServerEvents, BoardSyncClientEvents> = io(origin, {
+  const socket: Socket<BoardSyncServerEvents, BoardSyncClientEvents> = io({
     path: "/board-sync",
+    // Next.js перенаправляет URL с конечным слешем до обработки WebSocket Upgrade.
+    addTrailingSlash: false,
     transports: ["websocket"],
     autoConnect: false,
     forceNew: true,

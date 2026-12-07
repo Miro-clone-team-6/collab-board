@@ -15,9 +15,16 @@ const snapshotMessage = { event: "snapshot", data: snapshot };
 
 function setup(t) {
   t.mock.timers.enable({ apis: ["setTimeout"] });
+  globalThis.location = new URL("https://board.example.test:8443/board");
+  t.after(() => {
+    delete globalThis.location;
+  });
   const sockets = [];
   // Подменяем только WebSocket. Декодирование, reconnect, буфер и ACK обрабатывает Socket.IO.
-  t.mock.method(NodeWebSocket.prototype, "createSocket", () => {
+  t.mock.method(NodeWebSocket.prototype, "createSocket", (uri) => {
+    const url = new URL(uri);
+    assert.equal(url.origin, "wss://board.example.test:8443");
+    assert.equal(url.pathname, "/board-sync");
     const sent = [];
     const socket = {
       sent,
