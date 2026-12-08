@@ -1,5 +1,3 @@
-"use client";
-
 import { Button, Checkbox } from "@packages/ui/components";
 import { cn } from "cn";
 import { ListChecks } from "lucide-react";
