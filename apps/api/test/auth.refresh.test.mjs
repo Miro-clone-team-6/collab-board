@@ -31,6 +31,7 @@ function createPrismaStub({ user = null, sessions = [] } = {}) {
   const matches = (row, where) =>
     (where.tokenHash === undefined || row.tokenHash === where.tokenHash) &&
     (where.userId === undefined || row.userId === where.userId) &&
+    (where.sessionId === undefined || row.sessionId === where.sessionId) &&
     (where.revokedAt === undefined || row.revokedAt === where.revokedAt);
 
   const prisma = {
@@ -62,6 +63,23 @@ function createPrismaStub({ user = null, sessions = [] } = {}) {
   };
 
   return prisma;
+}
+
+const HOUR_MS = 60 * 60 * 1000;
+
+function sessionRow(overrides = {}) {
+  return {
+    userId: USER_ID,
+    sessionId: "session-1",
+    tokenHash: sha256("token"),
+    userAgent: null,
+    ip: null,
+    expiresAt: new Date(Date.now() + HOUR_MS),
+    absoluteExpiresAt: new Date(Date.now() + 2 * HOUR_MS),
+    revokedAt: null,
+    replacedByTokenHash: null,
+    ...overrides,
+  };
 }
 
 async function signIn(request) {
@@ -218,15 +236,7 @@ test("refresh", async (t) => {
     const prisma = createPrismaStub({
       user: await createUser(),
       sessions: [
-        {
-          userId: USER_ID,
-          tokenHash: sha256(expired),
-          userAgent: null,
-          ip: null,
-          expiresAt: new Date(Date.now() - 1000),
-          revokedAt: null,
-          replacedByTokenHash: null,
-        },
+        sessionRow({ tokenHash: sha256(expired), expiresAt: new Date(Date.now() - 1000) }),
       ],
     });
     const request = await startAuthApp(t, prisma);
@@ -236,6 +246,134 @@ test("refresh", async (t) => {
     assert.equal(status, 401);
     assert.equal(prisma.sessions.length, 1, "новая сессия не создаётся");
     assert.equal(prisma.sessions[0].revokedAt, null, "истечение срока — не признак кражи");
+  });
+
+  await t.test(
+    "an expired and revoked token answers 401 and keeps the other sessions",
+    async (t) => {
+      const expired = "expired-and-rotated-token";
+      const other = sessionRow({ sessionId: "session-2", tokenHash: sha256("other-device") });
+      const prisma = createPrismaStub({
+        user: await createUser(),
+        sessions: [
+          sessionRow({
+            tokenHash: sha256(expired),
+            expiresAt: new Date(Date.now() - 1000),
+            revokedAt: new Date(Date.now() - 60_000),
+            replacedByTokenHash: sha256("successor"),
+          }),
+          other,
+        ],
+      });
+      const request = await startAuthApp(t, prisma);
+
+      const { status } = await request("POST", "/auth/refresh", { cookie: `${COOKIE}=${expired}` });
+
+      assert.equal(status, 401);
+      assert.equal(prisma.sessions[1].revokedAt, null, "чужая сессия не закрыта");
+    },
+  );
+
+  await t.test(
+    "a token closed by logout does not close other devices after the grace",
+    async (t) => {
+      const prisma = createPrismaStub({ user: await createUser() });
+      const request = await startAuthApp(t, prisma);
+      const first = await signIn(request);
+      const phone = await signIn(request);
+
+      await request("POST", "/auth/logout", { cookie: `${COOKIE}=${first}` });
+      prisma.sessions[0].revokedAt = new Date(Date.now() - 60_000);
+
+      const replay = await request("POST", "/auth/refresh", { cookie: `${COOKIE}=${first}` });
+
+      assert.equal(replay.status, 401);
+      assert.equal(prisma.sessions[1].revokedAt, null, "телефон остался в сессии");
+      const stillWorks = await request("POST", "/auth/refresh", { cookie: `${COOKIE}=${phone}` });
+      assert.equal(stillWorks.status, 200);
+    },
+  );
+
+  await t.test("logout with an already replaced token closes the new one too", async (t) => {
+    const prisma = createPrismaStub({ user: await createUser() });
+    const request = await startAuthApp(t, prisma);
+    const first = await signIn(request);
+
+    const rotated = await request("POST", "/auth/refresh", { cookie: `${COOKIE}=${first}` });
+    const second = readCookie(rotated.cookies, COOKIE).value;
+
+    // Выход пришёл со старым токеном: ротация успела раньше.
+    const logout = await request("POST", "/auth/logout", { cookie: `${COOKIE}=${first}` });
+    assert.equal(logout.status, 204);
+
+    assert.ok(
+      prisma.sessions.every((row) => row.revokedAt !== null),
+      "живой строки у сессии не осталось",
+    );
+    const after = await request("POST", "/auth/refresh", { cookie: `${COOKIE}=${second}` });
+    assert.equal(after.status, 401, "новый токен после выхода не работает");
+  });
+
+  await t.test("logout closes only its own session", async (t) => {
+    const prisma = createPrismaStub({ user: await createUser() });
+    const request = await startAuthApp(t, prisma);
+    const laptop = await signIn(request);
+    await signIn(request);
+
+    await request("POST", "/auth/logout", { cookie: `${COOKIE}=${laptop}` });
+
+    assert.ok(prisma.sessions[0].revokedAt instanceof Date);
+    assert.equal(prisma.sessions[1].revokedAt, null);
+  });
+
+  await t.test("every rotation keeps the session id and the absolute deadline", async (t) => {
+    const prisma = createPrismaStub({ user: await createUser() });
+    const request = await startAuthApp(t, prisma);
+    const first = await signIn(request);
+
+    await request("POST", "/auth/refresh", { cookie: `${COOKIE}=${first}` });
+
+    const [old, fresh] = prisma.sessions;
+    assert.equal(fresh.sessionId, old.sessionId);
+    assert.equal(fresh.absoluteExpiresAt.getTime(), old.absoluteExpiresAt.getTime());
+  });
+
+  await t.test("a session past its absolute deadline cannot be refreshed", async (t) => {
+    const token = "old-session-token";
+    const prisma = createPrismaStub({
+      user: await createUser(),
+      sessions: [
+        sessionRow({
+          tokenHash: sha256(token),
+          absoluteExpiresAt: new Date(Date.now() - 1000),
+        }),
+      ],
+    });
+    const request = await startAuthApp(t, prisma);
+
+    const { status } = await request("POST", "/auth/refresh", { cookie: `${COOKIE}=${token}` });
+
+    assert.equal(status, 401, "токен ещё жив, но сессия исчерпана");
+    assert.equal(prisma.sessions.length, 1);
+  });
+
+  await t.test("the last token of a session never outlives the deadline", async (t) => {
+    const token = "near-the-end-token";
+    const deadline = new Date(Date.now() + 5 * 60_000);
+    const prisma = createPrismaStub({
+      user: await createUser(),
+      sessions: [sessionRow({ tokenHash: sha256(token), absoluteExpiresAt: deadline })],
+    });
+    const request = await startAuthApp(t, prisma);
+
+    const { status, cookies } = await request("POST", "/auth/refresh", {
+      cookie: `${COOKIE}=${token}`,
+    });
+
+    assert.equal(status, 200);
+    assert.equal(prisma.sessions[1].expiresAt.getTime(), deadline.getTime());
+    const maxAge = Number(/Max-Age=(\d+)/.exec(readCookie(cookies, COOKIE).attributes)?.[1]);
+    assert.ok(maxAge <= 300 && maxAge > 290, `кука живёт до конца сессии, а не ${maxAge} с`);
   });
 });
 

@@ -26,6 +26,9 @@ const authEnvironment = z.object({
   JWT_ACCESS_SECRET: z.string().min(32),
   JWT_ACCESS_EXPIRATION: duration.default("15m"),
   JWT_REFRESH_EXPIRATION: duration.default("30d"),
+  // Предел жизни сессии: сколько бы раз клиент ни обновлял токен,
+  // после этого срока от входа он входит заново.
+  JWT_REFRESH_ABSOLUTE_EXPIRATION: duration.default("90d"),
   AUTH_COOKIE_CROSS_SITE: flag,
 });
 
@@ -36,11 +39,17 @@ export function readAuthConfig(environment: NodeJS.ProcessEnv) {
     throw new Error(`Invalid auth configuration: ${fields.join(", ")}`);
   }
 
-  const { JWT_ACCESS_SECRET, JWT_ACCESS_EXPIRATION, JWT_REFRESH_EXPIRATION } = result.data;
+  const {
+    JWT_ACCESS_SECRET,
+    JWT_ACCESS_EXPIRATION,
+    JWT_REFRESH_EXPIRATION,
+    JWT_REFRESH_ABSOLUTE_EXPIRATION,
+  } = result.data;
   return {
     accessSecret: JWT_ACCESS_SECRET,
     accessTtlMs: toMilliseconds(JWT_ACCESS_EXPIRATION),
     refreshTtlMs: toMilliseconds(JWT_REFRESH_EXPIRATION),
+    refreshAbsoluteTtlMs: toMilliseconds(JWT_REFRESH_ABSOLUTE_EXPIRATION),
     cookieCrossSite: result.data.AUTH_COOKIE_CROSS_SITE,
   };
 }

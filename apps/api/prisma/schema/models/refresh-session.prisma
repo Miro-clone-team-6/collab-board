@@ -1,10 +1,16 @@
 model RefreshSession {
   id        String    @id @default(uuid())
   userId    String
+  // Вход открывает сессию, а каждая ротация добавляет в неё новую строку.
+  // По sessionId выход находит живую строку, даже если токен уже заменили.
+  sessionId String
   tokenHash String    @unique
   userAgent String?
   ip        String?
   expiresAt DateTime
+  // Предел жизни сессии: сколько бы раз её ни обновляли, после него нужен
+  // новый вход. Одинаков у всех строк сессии.
+  absoluteExpiresAt DateTime
   revokedAt DateTime?
   createdAt DateTime  @default(now())
 
@@ -16,5 +22,6 @@ model RefreshSession {
 
   @@index([userId])
   @@index([userId, revokedAt])
+  @@index([sessionId, revokedAt])
   @@map("refresh_sessions")
 }
