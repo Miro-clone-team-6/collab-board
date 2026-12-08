@@ -17,6 +17,7 @@ import {
   ApiBearerAuth,
   ApiConflictResponse,
   ApiCreatedResponse,
+  ApiForbiddenResponse,
   ApiNoContentResponse,
   ApiOkResponse,
   ApiOperation,
@@ -32,13 +33,12 @@ import { httpConfig } from "../../config/http.config.js";
 import type { User } from "../../generated/prisma/client.js";
 import { AuthService } from "./auth.service.js";
 import { CurrentUser } from "./decorators/current-user.decorator.js";
+import { Public } from "./decorators/public.decorator.js";
 import { LoginRequestDto } from "./dto/login-request.dto.js";
 import { RegisterRequestDto } from "./dto/register-request.dto.js";
 import { SessionResponseDto } from "./dto/session-response.dto.js";
 import { UserResponseDto } from "./dto/user-response.dto.js";
 import { toUserResponse } from "./dto/user-response.mapper.js";
-import { AccessTokenGuard } from "./guards/access-token.guard.js";
-import { TrustedOriginGuard } from "./guards/trusted-origin.guard.js";
 import { REFRESH_COOKIE_NAME, refreshCookieOptions } from "./refresh-cookie.js";
 import type { SessionResult } from "./types/session.js";
 
@@ -53,6 +53,7 @@ const SENSITIVE_THROTTLE = { default: { ttl: 60_000, limit: 10 } };
 @Controller("auth")
 @UseGuards(ThrottlerGuard)
 @ApiTooManyRequestsResponse({ description: "Too many requests" })
+@ApiForbiddenResponse({ description: "Cross-origin request from an untrusted page" })
 export class AuthController {
   constructor(
     private readonly authService: AuthService,
@@ -61,6 +62,7 @@ export class AuthController {
   ) {}
 
   @Post("register")
+  @Public()
   @Throttle(SENSITIVE_THROTTLE)
   @UseInterceptors(ZodSerializerInterceptor)
   @ZodSerializerDto(UserResponseDto)
@@ -73,6 +75,7 @@ export class AuthController {
   }
 
   @Post("login")
+  @Public()
   @Throttle(SENSITIVE_THROTTLE)
   @HttpCode(HttpStatus.OK)
   @UseInterceptors(ZodSerializerInterceptor)
@@ -96,7 +99,7 @@ export class AuthController {
   }
 
   @Post("refresh")
-  @UseGuards(TrustedOriginGuard)
+  @Public()
   @HttpCode(HttpStatus.OK)
   @UseInterceptors(ZodSerializerInterceptor)
   @ZodSerializerDto(SessionResponseDto)
@@ -117,7 +120,7 @@ export class AuthController {
   }
 
   @Post("logout")
-  @UseGuards(TrustedOriginGuard)
+  @Public()
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiOperation({ summary: "Close the refresh session" })
   @ApiNoContentResponse({ description: "Session closed" })
@@ -131,7 +134,6 @@ export class AuthController {
   }
 
   @Get("me")
-  @UseGuards(AccessTokenGuard)
   @ApiBearerAuth()
   @UseInterceptors(ZodSerializerInterceptor)
   @ZodSerializerDto(UserResponseDto)

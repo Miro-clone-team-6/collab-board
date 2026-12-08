@@ -1,5 +1,6 @@
 import { Module } from "@nestjs/common";
 import type { ConfigType } from "@nestjs/config";
+import { APP_GUARD } from "@nestjs/core";
 import { JwtModule } from "@nestjs/jwt";
 import { ThrottlerModule } from "@nestjs/throttler";
 import { authConfig } from "../../config/auth.config.js";
@@ -23,6 +24,13 @@ export const AUTH_THROTTLE = { ttl: 60_000, limit: 60 };
     ThrottlerModule.forRoot({ throttlers: [AUTH_THROTTLE] }),
   ],
   controllers: [AuthController],
-  providers: [AuthService, AccessTokenGuard, TrustedOriginGuard, RefreshSessionCleanupService],
+  providers: [
+    AuthService,
+    RefreshSessionCleanupService,
+    // Глобальные guard'ы идут в порядке регистрации: сначала CSRF, потом
+    // токен, чтобы чужая страница не доходила даже до проверки токена.
+    { provide: APP_GUARD, useClass: TrustedOriginGuard },
+    { provide: APP_GUARD, useClass: AccessTokenGuard },
+  ],
 })
 export class AuthModule {}

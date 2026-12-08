@@ -4,9 +4,11 @@ import {
   Injectable,
   UnauthorizedException,
 } from "@nestjs/common";
+import { Reflector } from "@nestjs/core";
 import { JwtService } from "@nestjs/jwt";
 import type { Request } from "express";
 import { PrismaService } from "../../../prisma/prisma.service.js";
+import { IS_PUBLIC_KEY } from "../decorators/public.decorator.js";
 import type { AuthenticatedRequest } from "../types/authenticated-request.js";
 
 interface AccessTokenPayload {
@@ -22,14 +24,27 @@ function readBearerToken(header: string | undefined): string | null {
   return value;
 }
 
+// Глобальный (APP_GUARD): закрыто всё, что не помечено @Public().
 @Injectable()
 export class AccessTokenGuard implements CanActivate {
   constructor(
     private readonly jwt: JwtService,
     private readonly prisma: PrismaService,
+    private readonly reflector: Reflector,
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
+    // WebSocket-шлюзы получают глобальные guard'ы тоже, но читают токен из
+    // рукопожатия, а не из заголовка запроса. Авторизация сокетов — отдельная
+    // задача: здесь они пропускаются явно, а не падают на чужом контексте.
+    if (context.getType() !== "http") return true;
+
+    const isPublic = this.reflector.getAllAndOverride<boolean | undefined>(IS_PUBLIC_KEY, [
+      context.getHandler(),
+      context.getClass(),
+    ]);
+    if (isPublic === true) return true;
+
     const request = context.switchToHttp().getRequest<Request>();
 
     const token = readBearerToken(request.headers.authorization);

@@ -1,7 +1,7 @@
 // Фикстуры тестов. Не матчится на *.test.mjs, поэтому сам в прогон не идёт.
 import "reflect-metadata";
 import assert from "node:assert/strict";
-import { APP_FILTER, APP_PIPE } from "@nestjs/core";
+import { APP_FILTER, APP_GUARD, APP_PIPE } from "@nestjs/core";
 import { JwtModule } from "@nestjs/jwt";
 import { Test } from "@nestjs/testing";
 import { ThrottlerModule } from "@nestjs/throttler";
@@ -21,6 +21,7 @@ export const TEST_SECRET = "test-access-secret-at-least-32-characters";
 export const OTHER_SECRET = "another-secret-at-least-32-characters-long";
 export const ACCESS_TTL_MS = 15 * 60 * 1000;
 export const REFRESH_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+export const REFRESH_ABSOLUTE_TTL_MS = 90 * 24 * 60 * 60 * 1000;
 
 export const USER_ID = "0f1d2c3b-4a59-4687-9c0d-1e2f3a4b5c6d";
 export const EMAIL = "anya@example.com";
@@ -57,18 +58,18 @@ export function readCookie(cookies, name) {
 export async function startAuthApp(
   t,
   prisma,
-  { secret = TEST_SECRET, crossSite = false, throttle } = {},
+  { secret = TEST_SECRET, crossSite = false, throttle, controllers = [] } = {},
 ) {
   const module = await Test.createTestingModule({
     imports: [
       JwtModule.register({ secret, signOptions: { expiresIn: ACCESS_TTL_MS / 1000 } }),
       ThrottlerModule.forRoot({ throttlers: [throttle ?? { ttl: 60_000, limit: 1000 }] }),
     ],
-    controllers: [AuthController],
+    controllers: [AuthController, ...controllers],
     providers: [
       AuthService,
-      AccessTokenGuard,
-      TrustedOriginGuard,
+      { provide: APP_GUARD, useClass: TrustedOriginGuard },
+      { provide: APP_GUARD, useClass: AccessTokenGuard },
       { provide: PrismaService, useValue: prisma },
       {
         provide: authConfig.KEY,
@@ -76,6 +77,7 @@ export async function startAuthApp(
           accessSecret: secret,
           accessTtlMs: ACCESS_TTL_MS,
           refreshTtlMs: REFRESH_TTL_MS,
+          refreshAbsoluteTtlMs: REFRESH_ABSOLUTE_TTL_MS,
           cookieCrossSite: crossSite,
         },
       },
@@ -100,8 +102,12 @@ export async function startAuthApp(
 
   const url = await app.getUrl();
 
-  async function request(method, path, { body, token, userAgent, cookie, origin } = {}) {
-    const headers = {};
+  async function request(
+    method,
+    path,
+    { body, token, userAgent, cookie, origin, headers: extra } = {},
+  ) {
+    const headers = { ...extra };
     if (body !== undefined) headers["content-type"] = "application/json";
     if (token !== undefined) headers.authorization = `Bearer ${token}`;
     if (userAgent !== undefined) headers["user-agent"] = userAgent;

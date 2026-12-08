@@ -2,9 +2,15 @@ import "reflect-metadata";
 import assert from "node:assert/strict";
 import { on } from "node:events";
 import { test } from "node:test";
+import { APP_GUARD } from "@nestjs/core";
+import { JwtService } from "@nestjs/jwt";
 import { WsAdapter } from "@nestjs/platform-ws";
 import { Test } from "@nestjs/testing";
+import { httpConfig } from "../dist/config/http.config.js";
+import { AccessTokenGuard } from "../dist/modules/auth/guards/access-token.guard.js";
+import { TrustedOriginGuard } from "../dist/modules/auth/guards/trusted-origin.guard.js";
 import { BoardSyncGateway } from "../dist/modules/boards/board-sync.gateway.js";
+import { PrismaService } from "../dist/prisma/prisma.service.js";
 
 const file = {
   id: "image-file",
@@ -17,8 +23,19 @@ const fileWithMetadata = { ...file, lastRetrieved: 1000, version: 2 };
 const element = { id: "image-element", isDeleted: false, type: "image", fileId: file.id };
 const updatedElement = { ...element, x: 100 };
 
-async function startRoom(t) {
-  const module = await Test.createTestingModule({ providers: [BoardSyncGateway] }).compile();
+async function startRoom(t, { withAuthGuards = false } = {}) {
+  const guards = withAuthGuards
+    ? [
+        { provide: APP_GUARD, useClass: TrustedOriginGuard },
+        { provide: APP_GUARD, useClass: AccessTokenGuard },
+        { provide: JwtService, useValue: {} },
+        { provide: PrismaService, useValue: {} },
+        { provide: httpConfig.KEY, useValue: { allowedOrigins: [] } },
+      ]
+    : [];
+  const module = await Test.createTestingModule({
+    providers: [BoardSyncGateway, ...guards],
+  }).compile();
   const app = module.createNestApplication({ logger: false });
   t.after(() => app.close());
   app.useWebSocketAdapter(new WsAdapter(app));
@@ -122,3 +139,11 @@ for (const [name, invalidFile] of [
     assert.deepEqual(await peer.receive(), { event: "patch", data: nextData });
   });
 }
+
+test("BoardSyncGateway keeps working under the global HTTP auth guards", async (t) => {
+  const connect = await startRoom(t, { withAuthGuards: true });
+
+  const client = await connect();
+
+  assert.ok(client.snapshot, "шлюз отвечает: guard'ы пропускают не-HTTP контекст");
+});
