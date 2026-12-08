@@ -1,0 +1,225 @@
+"use client";
+
+import {
+  Badge,
+  Button,
+  SettingsCard,
+  SettingsCardFooter,
+  SettingsCardHeader,
+  SettingsNav,
+  SettingsNavItem,
+  SidebarPromo,
+} from "@packages/ui/components";
+import {
+  Bell,
+  Blocks,
+  ChevronRight,
+  Palette,
+  Shield,
+  Sparkles,
+  TriangleAlert,
+  UserRound,
+} from "lucide-react";
+import { useRef, useState } from "react";
+import { getCurrentUser } from "@/entities/user";
+
+import {
+  createProfileDraft,
+  emptyPassword,
+  type PasswordDraft,
+  type ProfileDraft,
+  passwordError,
+} from "../model/draft";
+import { PasswordForm } from "./PasswordForm";
+import { ProfileForm } from "./ProfileForm";
+
+const sections = [
+  { id: "profile", label: "Профиль", icon: UserRound },
+  { id: "account", label: "Аккаунт", icon: Shield, badge: "2FA" },
+  { id: "notifications", label: "Уведомления", icon: Bell, indicator: "warning" },
+  { id: "appearance", label: "Оформление", icon: Palette, indicator: "success" },
+  { id: "integrations", label: "Интеграции", icon: Blocks },
+] as const;
+
+type SectionId = (typeof sections)[number]["id"];
+
+const sectionCopy: Record<Exclude<SectionId, "profile">, string> = {
+  account: "Пароль, почта и второй фактор появятся вместе с API личного кабинета.",
+  notifications: "Письма и уведомления о досках можно будет выбрать здесь.",
+  appearance: "Тема уже переключается в шапке. Остальные параметры оформления — позже.",
+  integrations: "Подключения к внешним сервисам появятся отдельно.",
+};
+
+export function ProfileSettings() {
+  const user = getCurrentUser();
+  const savedPhoto = useRef<string | null>(null);
+  const [saved, setSaved] = useState<ProfileDraft>(() => createProfileDraft(user.name));
+  const [draft, setDraft] = useState<ProfileDraft>(() => createProfileDraft(user.name));
+  const [section, setSection] = useState<SectionId>("profile");
+  const [profileMessage, setProfileMessage] = useState<string | null>(null);
+  const [photoError, setPhotoError] = useState<string | null>(null);
+  const [password, setPassword] = useState<PasswordDraft>(emptyPassword);
+  const [passwordErrorMessage, setPasswordErrorMessage] = useState<string | null>(null);
+  const [passwordMessage, setPasswordMessage] = useState<string | null>(null);
+
+  function releaseUnsavedPhoto(current: ProfileDraft) {
+    if (current.photoUrl && current.photoUrl !== savedPhoto.current) {
+      URL.revokeObjectURL(current.photoUrl);
+    }
+  }
+
+  function changeDraft(next: ProfileDraft) {
+    setDraft((current) => {
+      if (
+        current.photoUrl &&
+        current.photoUrl !== next.photoUrl &&
+        current.photoUrl !== savedPhoto.current
+      ) {
+        URL.revokeObjectURL(current.photoUrl);
+      }
+      return next;
+    });
+    setProfileMessage(null);
+  }
+
+  function saveProfile() {
+    if (draft.fullName.trim().length === 0) return;
+    if (savedPhoto.current && savedPhoto.current !== draft.photoUrl) {
+      URL.revokeObjectURL(savedPhoto.current);
+    }
+    savedPhoto.current = draft.photoUrl;
+    setSaved(draft);
+    setProfileMessage("Черновик сохранён в этой вкладке. В базу он пока не пишется.");
+  }
+
+  function resetProfile() {
+    setDraft((current) => {
+      releaseUnsavedPhoto(current);
+      return saved;
+    });
+    setPhotoError(null);
+    setProfileMessage(null);
+  }
+
+  function submitPassword() {
+    const nextError = passwordError(password);
+    setPasswordErrorMessage(nextError);
+    if (nextError) {
+      setPasswordMessage(null);
+      return;
+    }
+
+    setPassword(emptyPassword);
+    setPasswordMessage("Пароль принят и сразу очищен. Сохранение появится вместе с API.");
+  }
+
+  return (
+    <div className="flex flex-col gap-6">
+      <header>
+        <p className="flex items-center gap-1 text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
+          Личный кабинет
+          <ChevronRight className="size-3" />
+          Профиль
+        </p>
+        <h1 className="mt-2 text-3xl font-extrabold tracking-tight">Настройки</h1>
+        <p className="mt-1 max-w-2xl text-sm text-muted-foreground">
+          Профиль, имя на доске и данные для входа.
+        </p>
+      </header>
+
+      <div className="flex flex-col gap-6 lg:flex-row lg:items-start">
+        <div className="flex flex-col gap-4">
+          <SettingsNav aria-label="Разделы настроек">
+            {sections.map((item) => {
+              const Icon = item.icon;
+
+              return (
+                <SettingsNavItem
+                  key={item.id}
+                  active={section === item.id}
+                  {...("indicator" in item ? { indicator: item.indicator } : {})}
+                  onClick={() => setSection(item.id)}
+                >
+                  <Icon className="size-4" />
+                  {item.label}
+                  {"badge" in item ? (
+                    <Badge variant="secondary" className="ml-auto">
+                      {item.badge}
+                    </Badge>
+                  ) : null}
+                </SettingsNavItem>
+              );
+            })}
+          </SettingsNav>
+          <SidebarPromo>
+            <p className="flex items-center gap-1.5 font-medium">
+              <Sparkles className="size-4 text-generation" />
+              Совместная работа
+            </p>
+            <p className="mt-1 text-xs text-muted-foreground">
+              Курсоры и присутствие на доске появятся вместе с совместным редактированием.
+            </p>
+          </SidebarPromo>
+        </div>
+
+        <div className="flex min-w-0 flex-1 flex-col gap-8">
+          {section === "profile" ? (
+            <>
+              <ProfileForm
+                value={draft}
+                saved={saved}
+                message={profileMessage}
+                photoError={photoError}
+                onChange={changeDraft}
+                onPhotoError={setPhotoError}
+                onSave={saveProfile}
+                onReset={resetProfile}
+              />
+              <PasswordForm
+                value={password}
+                message={passwordMessage}
+                error={passwordErrorMessage}
+                onChange={(next) => {
+                  setPassword(next);
+                  setPasswordErrorMessage(null);
+                  setPasswordMessage(null);
+                }}
+                onSubmit={submitPassword}
+              />
+              <DeleteAccount />
+            </>
+          ) : (
+            <SettingsCard>
+              <SettingsCardHeader
+                title={sections.find((item) => item.id === section)?.label ?? ""}
+                description={sectionCopy[section]}
+              />
+            </SettingsCard>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function DeleteAccount() {
+  return (
+    <section className="flex flex-col gap-3">
+      <p className="flex items-center gap-1.5 text-xs font-semibold tracking-wider text-destructive uppercase">
+        <TriangleAlert className="size-3.5" />
+        Необратимое действие
+      </p>
+      <SettingsCard tone="danger">
+        <SettingsCardHeader
+          title={<span className="text-destructive">Удалить аккаунт</span>}
+          description="Профиль, доски и доступ участников будут удалены. Сейчас это только макет: кнопка выключена, пока нет API."
+        />
+        <SettingsCardFooter>
+          <Button type="button" variant="destructive" className="ml-auto" disabled>
+            Удалить аккаунт
+          </Button>
+        </SettingsCardFooter>
+      </SettingsCard>
+    </section>
+  );
+}
