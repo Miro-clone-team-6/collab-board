@@ -105,41 +105,35 @@ export class AuthService {
 
     const tokenHash = hashRefreshToken(token);
     const session = await this.prisma.refreshSession.findUnique({ where: { tokenHash } });
-    if (session === null) throw new InvalidRefreshSessionError();
+    if (session === null || isExpired(session)) throw new InvalidRefreshSessionError();
 
-    // Срок проверяется раньше отзыва: просроченный токен — обычное дело и не
-    // повод закрывать чужие сессии, даже если он к тому же отозван.
-    if (isExpired(session)) throw new InvalidRefreshSessionError();
+    const result = await this.prisma.$transaction(
+      async (tx) => {
+        if (!(await this.lockUser(tx, session.userId))) throw new InvalidRefreshSessionError();
 
-    if (session.revokedAt !== null) return this.replaySession(tokenHash);
+        const current = await tx.refreshSession.findUnique({ where: { tokenHash } });
+        // Пока ждали блокировку, токен мог истечь, смениться или быть отозван.
+        if (current === null || isExpired(current)) throw new InvalidRefreshSessionError();
+        if (current.revokedAt !== null) return this.replaySession(tx, current, current.revokedAt);
 
-    const user = await this.prisma.user.findUnique({ where: { id: session.userId } });
-    if (user === null) throw new InvalidRefreshSessionError();
+        const refresh = this.createRefreshToken(current);
+        const revoked = await tx.refreshSession.updateMany({
+          where: { tokenHash, revokedAt: null },
+          data: { revokedAt: new Date(), replacedByTokenHash: refresh.tokenHash },
+        });
+        if (revoked.count === 0) throw new InvalidRefreshSessionError();
 
-    const refresh = this.createRefreshToken(session);
+        await tx.refreshSession.create({ data: this.sessionData(current.userId, refresh, client) });
+        return this.issueSession(current.userId, refresh);
+      },
+      { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted },
+    );
 
-    const rotated = await this.prisma.$transaction(async (tx) => {
-      // Условие revokedAt: null делает отзыв атомарным: второй запрос с тем же
-      // токеном обновит ноль строк, иначе из него вышли бы две живые сессии.
-      const revoked = await tx.refreshSession.updateMany({
-        where: { tokenHash, revokedAt: null },
-        data: { revokedAt: new Date(), replacedByTokenHash: refresh.tokenHash },
-      });
-      if (revoked.count === 0) return false;
-
-      await tx.refreshSession.create({ data: this.sessionData(user.id, refresh, client) });
-      return true;
-    });
-
-    // Ротацию выиграл параллельный запрос: при чтении сессия была живой, но её
-    // отозвали до транзакции. Для клиента это та же гонка, что и повтор токена.
-    if (!rotated) return this.replaySession(tokenHash);
-
-    return this.issueSession(user.id, refresh);
+    // Возвращаем ошибку после коммита, чтобы сохранить общий отзыв сессий.
+    if (result === null) throw new InvalidRefreshSessionError();
+    return result;
   }
 
-  // Закрывает всю сессию, а не одну строку: токен, с которым пришли, мог уже
-  // смениться параллельным refresh, и тогда живой осталась бы новая строка.
   async logout(token: string | undefined): Promise<void> {
     if (token === undefined) return;
 
@@ -148,58 +142,52 @@ export class AuthService {
     });
     if (session === null) return;
 
-    // Пока проход находит живую строку, проходов нужно ещё один: ротация,
-    // успевшая зафиксироваться после первого UPDATE, добавила строку, которой
-    // его снимок не видел. Ротация, проигравшая UPDATE, строки уже не создаст.
-    let revoked: number;
-    do {
-      ({ count: revoked } = await this.prisma.refreshSession.updateMany({
-        where: { sessionId: session.sessionId, revokedAt: null },
-        data: { revokedAt: new Date() },
-      }));
-    } while (revoked > 0);
+    await this.prisma.$transaction(
+      async (tx) => {
+        if (!(await this.lockUser(tx, session.userId))) return;
+
+        await tx.refreshSession.updateMany({
+          where: { userId: session.userId, sessionId: session.sessionId, revokedAt: null },
+          data: { revokedAt: new Date() },
+        });
+      },
+      { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted },
+    );
   }
 
-  // Токен отозван. Выход оставляет replacedByTokenHash пустым: это закрытая
-  // сессия, а не утечка, и другие устройства не трогаются. Токен, который
-  // заменили, внутри grace-окна отдаёт access-токен сессии-преемницы и не
-  // трогает куку: у клиента она уже новая. За окном повтор означает утечку,
-  // поэтому закрываются все сессии пользователя.
-  private async replaySession(tokenHash: string): Promise<SessionResult> {
-    const session = await this.prisma.refreshSession.findUnique({ where: { tokenHash } });
-    if (session === null || session.revokedAt === null || session.replacedByTokenHash === null) {
-      throw new InvalidRefreshSessionError();
+  private async lockUser(tx: Prisma.TransactionClient, userId: string): Promise<boolean> {
+    // Строка пользователя общая для ротации и всех операций отзыва.
+    const users = await tx.$queryRaw<{ id: string }[]>`
+      SELECT id FROM "users" WHERE id = ${userId} FOR NO KEY UPDATE
+    `;
+    return users.length > 0;
+  }
+
+  // Внутри grace-окна можно выдать access-токен только для живого преемника.
+  // Поздний повтор ротированного токена отзывает все сессии пользователя.
+  private async replaySession(
+    tx: Prisma.TransactionClient,
+    session: RefreshSession,
+    revokedAt: Date,
+  ): Promise<SessionResult | null> {
+    if (session.replacedByTokenHash === null) throw new InvalidRefreshSessionError();
+
+    if (Date.now() - revokedAt.getTime() > REPLAY_GRACE_MS) {
+      await tx.refreshSession.updateMany({
+        where: { userId: session.userId, revokedAt: null },
+        data: { revokedAt: new Date() },
+      });
+      return null;
     }
 
-    // Строку перечитали, а срок мог выйти между чтениями: просрочка не повод
-    // закрывать чужие сессии.
-    if (isExpired(session)) throw new InvalidRefreshSessionError();
-
-    if (Date.now() - session.revokedAt.getTime() > REPLAY_GRACE_MS) {
-      await this.revokeUserSessions(session.userId);
+    const replacement = await tx.refreshSession.findUnique({
+      where: { tokenHash: session.replacedByTokenHash },
+    });
+    if (replacement === null || replacement.revokedAt !== null || isExpired(replacement)) {
       throw new InvalidRefreshSessionError();
     }
-
-    const replacement = await this.activeSession(session.replacedByTokenHash);
-    if (replacement === null) throw new InvalidRefreshSessionError();
 
     return this.issueSession(replacement.userId);
-  }
-
-  private async activeSession(tokenHash: string | null) {
-    if (tokenHash === null) return null;
-
-    const session = await this.prisma.refreshSession.findUnique({ where: { tokenHash } });
-    if (session === null || session.revokedAt !== null) return null;
-
-    return isExpired(session) ? null : session;
-  }
-
-  private async revokeUserSessions(userId: string): Promise<void> {
-    await this.prisma.refreshSession.updateMany({
-      where: { userId, revokedAt: null },
-      data: { revokedAt: new Date() },
-    });
   }
 
   // Токен не живёт дольше сессии: у последнего поколения срок обрезается

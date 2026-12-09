@@ -27,6 +27,8 @@ function sha256(value) {
 
 function createPrismaStub({ user = null, sessions = [] } = {}) {
   const store = sessions.map((row) => ({ ...row }));
+  const lockedUserIds = [];
+  let transaction = Promise.resolve();
 
   const matches = (row, where) =>
     (where.tokenHash === undefined || row.tokenHash === where.tokenHash) &&
@@ -36,6 +38,7 @@ function createPrismaStub({ user = null, sessions = [] } = {}) {
 
   const prisma = {
     sessions: store,
+    lockedUserIds,
     user: {
       findUnique: async ({ where }) => {
         if (user === null) return null;
@@ -59,7 +62,21 @@ function createPrismaStub({ user = null, sessions = [] } = {}) {
         return row;
       },
     },
-    $transaction: async (callback) => callback(prisma),
+    $transaction: (callback, { isolationLevel }) => {
+      assert.equal(isolationLevel, "ReadCommitted");
+      const result = transaction.then(() =>
+        callback({
+          ...prisma,
+          $queryRaw: async (strings, userId) => {
+            assert.match(strings.join("?"), /FROM "users" WHERE id = \? FOR NO KEY UPDATE/);
+            lockedUserIds.push(userId);
+            return user?.id === userId ? [{ id: userId }] : [];
+          },
+        }),
+      );
+      transaction = result.catch(() => {});
+      return result;
+    },
   };
 
   return prisma;
@@ -177,9 +194,9 @@ test("refresh", async (t) => {
       return row;
     };
     const { $transaction } = prisma;
-    prisma.$transaction = async (callback) => {
+    prisma.$transaction = async (callback, options) => {
       await bothRead.promise;
-      return $transaction(callback);
+      return $transaction(callback, options);
     };
 
     const answers = await Promise.all([
@@ -305,6 +322,7 @@ test("refresh", async (t) => {
     // Выход пришёл со старым токеном: ротация успела раньше.
     const logout = await request("POST", "/auth/logout", { cookie: `${COOKIE}=${first}` });
     assert.equal(logout.status, 204);
+    assert.deepEqual(prisma.lockedUserIds, [USER_ID, USER_ID], "ротация и выход берут один замок");
 
     assert.ok(
       prisma.sessions.every((row) => row.revokedAt !== null),
