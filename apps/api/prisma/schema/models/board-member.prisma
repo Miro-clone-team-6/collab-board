@@ -1,0 +1,15 @@
+model BoardMember {
+  boardId   String
+  userId    String
+  role      BoardRole
+  inviteId  String?
+  createdAt DateTime  @default(now())
+
+  board  Board        @relation(fields: [boardId], references: [id], onDelete: Cascade)
+  user   User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  invite BoardInvite? @relation(fields: [inviteId], references: [id], onDelete: SetNull)
+
+  @@id([boardId, userId])
+  @@index([userId])
+  @@map("board_members")
+}

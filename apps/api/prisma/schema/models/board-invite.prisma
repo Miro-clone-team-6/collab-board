@@ -1,0 +1,17 @@
+model BoardInvite {
+  id          String    @id @default(uuid())
+  boardId     String
+  tokenHash   String    @unique
+  role        BoardRole
+  createdById String
+  expiresAt   DateTime?
+  revokedAt   DateTime?
+  createdAt   DateTime  @default(now())
+
+  board     Board         @relation(fields: [boardId], references: [id], onDelete: Cascade)
+  createdBy User          @relation(fields: [createdById], references: [id], onDelete: Restrict)
+  members   BoardMember[]
+
+  @@index([boardId])
+  @@map("board_invites")
+}

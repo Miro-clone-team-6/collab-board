@@ -1,0 +1,6 @@
+enum BoardRole {
+  editor
+  viewer
+
+  @@map("board_role")
+}

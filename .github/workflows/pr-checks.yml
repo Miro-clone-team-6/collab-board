@@ -78,6 +78,7 @@ jobs:
       POSTGRES_USER: smoke
       POSTGRES_PASSWORD: smoke-ci-only
       POSTGRES_DB: collab_smoke
+      JWT_ACCESS_SECRET: smoke-ci-only-access-secret-32-chars
       SMOKE_WEB_PORT: "13000"
 
     steps:
