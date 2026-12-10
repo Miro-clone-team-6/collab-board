@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { setTimeout as delay } from "node:timers/promises";
+import { verifyBoardSync } from "./container-smoke/smoke-board-sync.mjs";
 
 const { SMOKE_WEB_PORT = "13000", POSTGRES_USER, POSTGRES_DB } = process.env;
 const webUrl = `http://127.0.0.1:${SMOKE_WEB_PORT}`;
@@ -70,4 +71,6 @@ const note = execFileSync(
 );
 assert.equal(note.trim(), "migration-ok", "Could not read the test row from health_checks");
 
-console.log("Smoke test passed: home page, static asset, API, and database");
+await verifyBoardSync(webUrl);
+
+console.log("Smoke test passed: home page, static asset, API, database, and Socket.IO");

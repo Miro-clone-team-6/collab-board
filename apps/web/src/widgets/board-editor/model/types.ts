@@ -1,17 +1,34 @@
-import { ExcalidrawElement } from "@excalidraw/excalidraw/element/types";
-import { BinaryFiles } from "@excalidraw/excalidraw/types";
+import type { ExcalidrawElement } from "@excalidraw/excalidraw/element/types";
+import type {
+  BoardChange,
+  BoardFiles,
+  BoardJoinAck,
+  BoardPatch,
+  BoardPatchConflict,
+  BoardSnapshot,
+  BoardVersionedElement,
+} from "@packages/contracts";
 
-export type VersionedElement = { element: ExcalidrawElement; revision: number };
-export type Change = { element: ExcalidrawElement; baseRevision: number | null };
+export type VersionedElement = Omit<BoardVersionedElement, "element"> & {
+  element: ExcalidrawElement;
+};
+export type Change = Omit<BoardChange, "element"> & { element: ExcalidrawElement };
 export type PendingPatch = { changes: Change[]; retryDeletion: boolean };
+export type JoinFailure = Extract<BoardJoinAck, { ok: false }>["reason"];
+export type PatchRefusal = "invalid" | "limit" | "file-conflict";
+export type LocalRefusal = PatchRefusal | "interrupted";
 export type ServerMessage =
-  | { event: "snapshot"; data: { elements: VersionedElement[]; files: BinaryFiles } }
-  | { event: "patch"; data: { elements: VersionedElement[]; files: BinaryFiles; own?: true } }
-  | { event: "conflict"; data: { elements: VersionedElement[] } };
+  | { event: "snapshot"; data: BoardSnapshot }
+  | { event: "patch"; data: BoardSnapshot; own?: true }
+  | { event: "conflict"; data: Pick<BoardPatchConflict, "elements"> }
+  | { event: "rejected"; reason: PatchRefusal; patch: BoardPatch; canonicalFiles?: BoardFiles };
 
 export type BoardConnectionStatus =
   | "connecting"
   | "connected"
   | "syncing"
   | "reconnecting"
-  | "conflict";
+  | "join-rejected"
+  | "conflict"
+  | "join-capacity"
+  | LocalRefusal;

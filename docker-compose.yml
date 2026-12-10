@@ -44,6 +44,7 @@ services:
       # Пустая строка не проходит схему конфига: API не стартует без секрета
       # длиной от 32 символов.
       JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:-}
+      ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-}
     depends_on:
       migrate:
         condition: service_completed_successfully
