@@ -29,6 +29,12 @@ Spec-Driven Development (SDD) переносит точку фиксации р�
 
 Папка `specs/<NNN-name>/` отвязана от имени Git-ветки через `.specify/feature.json`, поэтому несколько разработчиков могут вести параллельные фичи без конфликтов именования. Для изолированных запусков нескольких агентов путь задают через `SPECIFY_FEATURE_DIRECTORY`, а флаг `SPECIFY_FEATURE_NO_PERSIST=1` запрещает перезапись `.specify/feature.json`.
 
+Правило именования каталогов в `specs/` (плоский `lowercase-kebab-case`, без префикса ветки до `/`):
+
+- На рабочей ветке с номером Issue (`feat/47-user-profile`) — `specs/047-user-profile/`.
+- На рабочей ветке без номера Issue (`feat/user-profile`) — `specs/<NNN>-user-profile/` (автонумерация).
+- На ветке `develop` или `main` агент запрашивает опциональный номер Issue или использует стандартное `specs/<NNN>-<short-name>/`.
+
 Каталоги `.specify/` и `specs/` исключены из проверки ссылок в `.remarkignore` и из форматирования в `biome.json`.
 
 ## Установить Spec Kit и подключить агента

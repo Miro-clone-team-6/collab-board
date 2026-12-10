@@ -30,6 +30,7 @@
 /.specify/integration.json
 /.specify/integrations/*.manifest.json
 !/.specify/integrations/speckit.manifest.json
+**/__pycache__/
 **/.vscode/*
 # Общие настройки редактора для проекта: язык Tailwind для CSS и рекомендуемые расширения.
 !/.vscode/settings.json
