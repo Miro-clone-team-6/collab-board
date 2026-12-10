@@ -1,7 +1,7 @@
 import { Breadcrumb } from "@packages/ui/components";
 import Link from "next/link";
 import { Navbar } from "@/widgets/navbar";
-import { Sidebar } from "@/widgets/sidebar";
+import { MobileSidebar, Sidebar } from "@/widgets/sidebar";
 import { BREADCRUMB_ITEMS } from "../model/constants/breadcrumb-items";
 import { NotificationPreferencesForm } from "./NotificationPreferencesForm";
 import { NotificationSettingsHeader } from "./NotificationSettingsHeader";
@@ -12,8 +12,8 @@ export function NotificationSettingsPage() {
     <div className="flex min-h-screen text-foreground">
       <Sidebar />
       <div className="flex min-w-0 flex-1 flex-col">
-        <Navbar />
-        <main className="mx-auto flex w-full max-w-4xl flex-1 flex-col gap-6 p-6">
+        <Navbar menu={<MobileSidebar />} />
+        <main className="mx-auto flex w-full max-w-4xl flex-1 flex-col gap-6 p-4 sm:p-6">
           <NotificationSettingsNav />
           <div className="flex flex-col gap-1">
             <Breadcrumb
