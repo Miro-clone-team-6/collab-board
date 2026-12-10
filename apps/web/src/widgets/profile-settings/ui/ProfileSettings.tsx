@@ -20,7 +20,7 @@ import {
   TriangleAlert,
   UserRound,
 } from "lucide-react";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { getCurrentUser } from "@/entities/user";
 
 import {
@@ -61,6 +61,22 @@ export function ProfileSettings() {
   const [password, setPassword] = useState<PasswordDraft>(emptyPassword);
   const [passwordErrorMessage, setPasswordErrorMessage] = useState<string | null>(null);
   const [passwordMessage, setPasswordMessage] = useState<string | null>(null);
+  const draftPhoto = useRef<string | null>(null);
+
+  useEffect(() => {
+    draftPhoto.current = draft.photoUrl;
+  }, [draft.photoUrl]);
+
+  useEffect(
+    () => () => {
+      const saved = savedPhoto.current;
+      const draft = draftPhoto.current;
+
+      if (saved) URL.revokeObjectURL(saved);
+      if (draft && draft !== saved) URL.revokeObjectURL(draft);
+    },
+    [],
+  );
 
   function releaseUnsavedPhoto(current: ProfileDraft) {
     if (current.photoUrl && current.photoUrl !== savedPhoto.current) {
