@@ -26,11 +26,16 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { CreateBoardButton } from "@/features/create-board";
 
+/** Постоянное меню слева. На узком экране вместо него `MobileSidebar`. */
 export function Sidebar() {
+  return <SidebarPanel className="hidden md:flex" />;
+}
+
+export function SidebarPanel({ className }: { className?: string }) {
   const pathname = usePathname();
 
   return (
-    <SidebarRoot aria-label="Основная навигация">
+    <SidebarRoot aria-label="Основная навигация" {...(className ? { className } : {})}>
       <SidebarHeader>
         <SidebarBrand>
           <Link href="/" className="flex items-center gap-2">

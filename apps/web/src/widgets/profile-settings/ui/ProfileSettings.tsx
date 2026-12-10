@@ -37,8 +37,8 @@ const sections = [
   { id: "profile", label: "Профиль", icon: UserRound },
   { id: "account", label: "Аккаунт", icon: Shield, badge: "2FA" },
   { id: "notifications", label: "Уведомления", icon: Bell, indicator: "warning" },
-  { id: "appearance", label: "Оформление", icon: Palette, indicator: "success" },
-  { id: "integrations", label: "Интеграции", icon: Blocks },
+  { id: "appearance", label: "Оформление", icon: Palette },
+  { id: "integrations", label: "Интеграции", icon: Blocks, indicator: "success" },
 ] as const;
 
 type SectionId = (typeof sections)[number]["id"];
@@ -130,8 +130,8 @@ export function ProfileSettings() {
   }
 
   return (
-    <div className="flex flex-col gap-6">
-      <header>
+    <div className="@container mx-auto flex w-full max-w-[50rem] flex-col gap-8">
+      <header className="border-b pb-6">
         <p className="flex items-center gap-1 text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
           Личный кабинет
           <ChevronRight className="size-3" />
@@ -143,9 +143,12 @@ export function ProfileSettings() {
         </p>
       </header>
 
-      <div className="flex flex-col gap-6 lg:flex-row lg:items-start">
-        <div className="flex flex-col gap-4">
-          <SettingsNav aria-label="Разделы настроек">
+      <div className="flex flex-col gap-8 @2xl:flex-row @2xl:items-start">
+        <div className="flex flex-col gap-4 @2xl:w-52 @2xl:shrink-0">
+          <SettingsNav
+            aria-label="Разделы настроек"
+            className="grid @sm:grid-cols-2 @2xl:flex lg:w-full"
+          >
             {sections.map((item) => {
               const Icon = item.icon;
 
@@ -225,13 +228,13 @@ function DeleteAccount() {
         <TriangleAlert className="size-3.5" />
         Необратимое действие
       </p>
-      <SettingsCard tone="danger">
+      <SettingsCard tone="danger" className="@md:flex-row @md:items-center @md:justify-between">
         <SettingsCardHeader
           title={<span className="text-destructive">Удалить аккаунт</span>}
           description="Профиль, доски и доступ участников будут удалены. Сейчас это только макет: кнопка выключена, пока нет API."
         />
-        <SettingsCardFooter>
-          <Button type="button" variant="destructive" className="ml-auto" disabled>
+        <SettingsCardFooter className="shrink-0 justify-end">
+          <Button type="button" variant="destructive" disabled>
             Удалить аккаунт
           </Button>
         </SettingsCardFooter>

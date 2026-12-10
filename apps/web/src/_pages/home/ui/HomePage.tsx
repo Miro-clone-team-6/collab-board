@@ -7,7 +7,7 @@ import { getCurrentUser } from "@/entities/user";
 import { getHealth } from "@/shared/api/get-health";
 import { BoardList } from "@/widgets/board-list";
 import { Navbar } from "@/widgets/navbar";
-import { Sidebar } from "@/widgets/sidebar";
+import { MobileSidebar, Sidebar } from "@/widgets/sidebar";
 
 export function HomePage() {
   const { data, isLoading, error } = useQuery({
@@ -21,8 +21,8 @@ export function HomePage() {
     <div className="flex min-h-screen bg-canvas-bg text-foreground">
       <Sidebar />
       <div className="flex min-w-0 flex-1 flex-col">
-        <Navbar />
-        <main className="mx-auto flex w-full max-w-5xl flex-1 flex-col gap-8 p-6">
+        <Navbar menu={<MobileSidebar />} />
+        <main className="mx-auto flex w-full max-w-5xl flex-1 flex-col gap-8 p-4 sm:p-6">
           <h1 className="text-3xl font-extrabold tracking-tight">Привет, {user.name}</h1>
 
           <section className="flex flex-col gap-3">

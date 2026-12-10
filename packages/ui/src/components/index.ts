@@ -1,8 +1,11 @@
 export { Avatar, AvatarBadge, AvatarFallback, AvatarImage } from "./avatar/Avatar";
 export type { BadgeProps } from "./badge/Badge";
 export { Badge, badgeVariants } from "./badge/Badge";
+export { Breadcrumb } from "./breadcrumb/Breadcrumb";
+export type { BreadcrumbItem, BreadcrumbProps } from "./breadcrumb/types";
 export { Button, buttonVariants } from "./button/Button";
 export { Checkbox } from "./checkbox/Checkbox";
+export { Drawer, DrawerContent, DrawerTrigger } from "./drawer/Drawer";
 export { Field } from "./field/Field";
 export { Input } from "./input/Input";
 export type { NavbarSearchProps } from "./navbar/Navbar";

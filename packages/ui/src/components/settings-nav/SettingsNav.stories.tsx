@@ -13,6 +13,35 @@ const items = [
   { id: "integrations", label: "Integrations", icon: Blocks },
 ] as const;
 
+function Demo({ orientation }: { orientation: "vertical" | "horizontal" }) {
+  const [active, setActive] = useState<(typeof items)[number]["id"]>("profile");
+
+  return (
+    <SettingsNav orientation={orientation}>
+      {items.map((item) => {
+        const Icon = item.icon;
+
+        return (
+          <SettingsNavItem
+            key={item.id}
+            active={active === item.id}
+            {...("indicator" in item ? { indicator: item.indicator } : {})}
+            onClick={() => setActive(item.id)}
+          >
+            <Icon aria-hidden="true" className="size-4" />
+            {item.label}
+            {"badge" in item ? (
+              <Badge variant="secondary" className="ml-auto">
+                {item.badge}
+              </Badge>
+            ) : null}
+          </SettingsNavItem>
+        );
+      })}
+    </SettingsNav>
+  );
+}
+
 const meta = {
   title: "UI/SettingsNav",
   component: SettingsNav,
@@ -22,33 +51,21 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-export const Default: Story = {
-  render: function NavStory() {
-    const [active, setActive] = useState<(typeof items)[number]["id"]>("profile");
+export const Vertical: Story = {
+  render: () => <Demo orientation="vertical" />,
+};
 
-    return (
-      <SettingsNav aria-label="Settings">
-        {items.map((item) => {
-          const Icon = item.icon;
+export const Horizontal: Story = {
+  render: () => <Demo orientation="horizontal" />,
+};
 
-          return (
-            <SettingsNavItem
-              key={item.id}
-              active={active === item.id}
-              {...("indicator" in item ? { indicator: item.indicator } : {})}
-              onClick={() => setActive(item.id)}
-            >
-              <Icon className="size-4" />
-              {item.label}
-              {"badge" in item ? (
-                <Badge variant="secondary" className="ml-auto">
-                  {item.badge}
-                </Badge>
-              ) : null}
-            </SettingsNavItem>
-          );
-        })}
-      </SettingsNav>
-    );
-  },
+export const HorizontalNarrow: Story = {
+  ...Horizontal,
+  decorators: [
+    (Story) => (
+      <div className="w-72">
+        <Story />
+      </div>
+    ),
+  ],
 };
