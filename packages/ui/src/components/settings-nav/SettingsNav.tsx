@@ -1,38 +1,112 @@
+"use client";
+
 import { cn } from "cn";
-import type { ComponentProps } from "react";
+import {
+  type ComponentProps,
+  cloneElement,
+  createContext,
+  type ReactElement,
+  type ReactNode,
+  useContext,
+} from "react";
 
-import { Button } from "../button/Button";
+import { Button, buttonVariants } from "../button/Button";
 
-function SettingsNav({ className, ...props }: ComponentProps<"nav">) {
+type Orientation = "vertical" | "horizontal";
+
+const OrientationContext = createContext<Orientation>("vertical");
+
+function SettingsNav({
+  className,
+  orientation = "vertical",
+  ...props
+}: ComponentProps<"nav"> & { orientation?: Orientation }) {
   return (
-    <nav
-      aria-label="Settings"
-      className={cn("flex items-center gap-2 overflow-x-auto py-1", className)}
-      {...props}
-    />
+    <OrientationContext value={orientation}>
+      <nav
+        aria-label="Settings"
+        data-slot="settings-nav"
+        data-orientation={orientation}
+        className={cn(
+          "flex",
+          orientation === "vertical"
+            ? "w-full shrink-0 flex-col gap-1 lg:w-56"
+            : "items-center gap-2 overflow-x-auto py-1",
+          className,
+        )}
+        {...props}
+      />
+    </OrientationContext>
   );
 }
 
+type SettingsNavItemProps = Omit<ComponentProps<typeof Button>, "className" | "render"> & {
+  className?: string;
+  active?: boolean;
+  indicator?: "success" | "warning";
+  /** Элемент-ссылка вместо кнопки, например `<Link href="…" />`. */
+  render?: ReactElement<{ className?: string; children?: ReactNode }> | undefined;
+};
+
 function SettingsNavItem({
-  active = false,
   className,
+  active = false,
+  indicator,
+  render,
   children,
   ...props
-}: ComponentProps<typeof Button> & { active?: boolean }) {
+}: SettingsNavItemProps) {
+  const vertical = useContext(OrientationContext) === "vertical";
+  const variant = active && vertical ? "default" : "ghost";
+  const itemClass = cn(
+    "gap-2 font-medium",
+    vertical ? "h-9 w-full justify-start px-2.5" : "h-10 px-4 disabled:opacity-100",
+    !active && "text-muted-foreground",
+    active && !vertical && "bg-accent text-primary hover:bg-accent hover:text-primary",
+    className,
+  );
+
+  const content = (
+    <>
+      {children}
+      {indicator ? (
+        <span
+          aria-hidden="true"
+          className={cn(
+            "ml-auto size-1.5 rounded-full",
+            indicator === "success" ? "bg-success" : "bg-sticky-orange",
+          )}
+        />
+      ) : null}
+      {active && !vertical && !indicator ? (
+        <span aria-hidden="true" className="size-1.5 rounded-full bg-current" />
+      ) : null}
+    </>
+  );
+
+  // Ссылка остаётся ссылкой: Button из Base UI навесил бы на неё role="button".
+  if (render) {
+    return cloneElement(render as ReactElement<Record<string, unknown>>, {
+      ...props,
+      className: cn(buttonVariants({ variant }), itemClass, render.props.className),
+      children: content,
+      "data-slot": "settings-nav-item",
+      "data-active": active,
+      "aria-current": active ? "page" : undefined,
+    });
+  }
+
   return (
     <Button
-      variant="ghost"
-      aria-current={active ? "page" : undefined}
-      data-active={active}
-      className={cn(
-        "h-10 gap-2 px-4 text-muted-foreground disabled:opacity-100",
-        active && "bg-accent text-primary hover:bg-accent hover:text-primary",
-        className,
-      )}
+      type="button"
       {...props}
+      variant={variant}
+      className={itemClass}
+      data-slot="settings-nav-item"
+      data-active={active}
+      aria-current={active ? "true" : undefined}
     >
-      {children}
-      {active ? <span aria-hidden="true" className="size-1.5 rounded-full bg-current" /> : null}
+      {content}
     </Button>
   );
 }

@@ -9,7 +9,7 @@ export function NotificationSettingsNav() {
   const pathname = usePathname();
 
   return (
-    <SettingsNav>
+    <SettingsNav orientation="horizontal">
       {NAVIGATION_ITEMS.map(({ id, label, icon: Icon, href }) => {
         const active = href !== null && pathname === href;
 
