@@ -6,14 +6,14 @@ import {
   AvatarImage,
   Badge,
   Button,
+  buttonVariants,
   Field,
   Input,
-  SettingsCard,
   SettingsCardFooter,
   SettingsCardHeader,
   Textarea,
 } from "@packages/ui/components";
-import { AtSign, Check, Mail, UserRound } from "lucide-react";
+import { AtSign, Check, Mail, Upload, UserRound } from "lucide-react";
 import { type ReactNode, useRef } from "react";
 
 import { BIO_LIMIT, type ProfileDraft } from "../model/draft";
@@ -61,7 +61,7 @@ function IconInput({
         autoComplete={autoComplete}
         value={value}
         onChange={(event) => onChange(event.target.value)}
-        className={className ?? "h-10 pl-8"}
+        className={className ?? "h-10 bg-card pl-8 dark:bg-card"}
       />
     </div>
   );
@@ -109,159 +109,166 @@ export function ProfileForm({
 
   return (
     <form
-      className="contents"
+      className="flex flex-col gap-5"
       onSubmit={(event) => {
         event.preventDefault();
         onSave();
       }}
     >
-      <SettingsCard>
-        <SettingsCardHeader
-          title="Публичный профиль"
-          description="Имя и описание видны на курсорах и карточках доски."
-        >
-          <Badge variant="secondary">На доске</Badge>
-        </SettingsCardHeader>
+      <SettingsCardHeader
+        title="Публичный профиль"
+        description="Имя и описание видны на курсорах и карточках доски."
+      >
+        <Badge variant="secondary" className="shrink-0 gap-1.5">
+          <span aria-hidden="true" className="size-1.5 rounded-full bg-success" />
+          На доске
+        </Badge>
+      </SettingsCardHeader>
 
-        <div className="flex items-center gap-4">
-          <Avatar className="size-16 bg-primary after:border-transparent">
-            {value.photoUrl ? <AvatarImage src={value.photoUrl} alt="" /> : null}
-            <AvatarFallback className="bg-primary text-lg font-semibold text-primary-foreground">
-              {initials(value.displayName || value.fullName)}
-            </AvatarFallback>
-          </Avatar>
-          <div className="flex flex-col gap-1">
-            <div className="flex items-center gap-3 text-sm">
-              <label className="cursor-pointer font-medium text-primary">
-                Загрузить фото
-                <input
-                  type="file"
-                  accept="image/png,image/jpeg,image/gif"
-                  className="sr-only"
-                  onChange={(event) => {
-                    onPhoto(event.target.files?.[0]);
-                    event.target.value = "";
-                  }}
-                />
-              </label>
-              <Button
-                type="button"
-                variant="link"
-                className="h-auto p-0 text-destructive"
-                disabled={!value.photoUrl}
-                onClick={() => update({ photoUrl: null })}
-              >
-                Удалить
-              </Button>
-            </div>
-            <p className="text-xs text-muted-foreground">
-              PNG, JPG или GIF до 5 МБ. Лучше 400×400.
-            </p>
-            {photoError ? <p className="text-xs text-destructive">{photoError}</p> : null}
-          </div>
-        </div>
-
-        <Field label="Полное имя" htmlFor="full-name" action="Обязательно">
-          <IconInput
-            id="full-name"
-            icon={<UserRound className="size-4" />}
-            autoComplete="name"
-            value={value.fullName}
-            onChange={(fullName) => update({ fullName })}
-          />
-        </Field>
-
-        <Field
-          label="Рабочая почта"
-          htmlFor="work-email"
-          hint="Для входа, приглашений и срочных уведомлений."
-          action={
-            <button
+      <div className="flex flex-col items-start gap-4 rounded-xl border bg-card p-4 @sm:flex-row @sm:items-center">
+        <Avatar className="size-20 bg-sticky-blue after:border-transparent">
+          {value.photoUrl ? <AvatarImage src={value.photoUrl} alt="" /> : null}
+          <AvatarFallback className="bg-sticky-blue text-xl font-semibold text-blue-700">
+            {initials(value.displayName || value.fullName)}
+          </AvatarFallback>
+        </Avatar>
+        <div className="flex flex-col gap-1">
+          <div className="flex items-center gap-3 text-sm">
+            <label
+              className={buttonVariants({
+                variant: "secondary",
+                size: "sm",
+                className: "cursor-pointer focus-within:ring-3 focus-within:ring-ring/50",
+              })}
+            >
+              <Upload aria-hidden="true" />
+              Загрузить фото
+              <input
+                type="file"
+                accept="image/png,image/jpeg,image/gif"
+                className="sr-only"
+                onChange={(event) => {
+                  onPhoto(event.target.files?.[0]);
+                  event.target.value = "";
+                }}
+              />
+            </label>
+            <Button
               type="button"
-              className="font-medium text-primary"
-              onClick={() => emailRef.current?.focus()}
+              variant="link"
+              className="h-auto p-0 text-destructive"
+              disabled={!value.photoUrl}
+              onClick={() => update({ photoUrl: null })}
             >
-              Сменить почту
-            </button>
-          }
-        >
-          <div className="relative">
-            <span
-              aria-hidden
-              className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground"
-            >
-              <Mail className="size-4" />
-            </span>
-            <Input
-              ref={emailRef}
-              id="work-email"
-              type="email"
-              autoComplete="email"
-              value={value.email}
-              onChange={(event) => update({ email: event.target.value })}
-              className="h-10 pr-32 pl-8"
-            />
-            {value.email === saved.email && saved.email.length > 0 ? (
-              <Badge className="pointer-events-none absolute top-1/2 right-2 -translate-y-1/2 bg-success/15 text-success">
-                Подтверждена
-              </Badge>
-            ) : null}
+              Удалить
+            </Button>
           </div>
-        </Field>
+          <p className="text-xs text-muted-foreground">PNG, JPG или GIF до 5 МБ. Лучше 400×400.</p>
+          {photoError ? <p className="text-xs text-destructive">{photoError}</p> : null}
+        </div>
+      </div>
 
-        <Field
-          label="Отображаемое имя"
-          htmlFor="display-name"
-          hint="Так вас видят на курсорах и стикерах."
-        >
-          <IconInput
-            id="display-name"
-            icon={<AtSign className="size-4" />}
-            value={value.displayName}
-            onChange={(displayName) => update({ displayName })}
-          />
-        </Field>
+      <Field label="Полное имя" htmlFor="full-name" action="Обязательно">
+        <IconInput
+          id="full-name"
+          icon={<UserRound className="size-4" />}
+          autoComplete="name"
+          value={value.fullName}
+          onChange={(fullName) => update({ fullName })}
+        />
+      </Field>
 
-        <Field
-          label="О себе"
-          htmlFor="bio"
-          action={`${value.bio.length}/${BIO_LIMIT}`}
-          hint="Необязательно."
-        >
-          <Textarea
-            id="bio"
-            maxLength={BIO_LIMIT}
-            value={value.bio}
-            onChange={(event) => update({ bio: event.target.value })}
-          />
-        </Field>
-
-        <CanvasPreview name={value.displayName || value.fullName} />
-
-        <SettingsCardFooter>
-          <Button type="submit" disabled={!dirty || value.fullName.trim().length === 0}>
-            <Check />
-            Сохранить
-          </Button>
-          {message ? <p className="text-sm text-muted-foreground">{message}</p> : null}
-          <Button
+      <Field
+        label="Рабочая почта"
+        htmlFor="work-email"
+        hint="Для входа, приглашений и срочных уведомлений."
+        action={
+          <button
             type="button"
-            variant="ghost"
-            className="ml-auto"
-            disabled={!dirty}
-            onClick={onReset}
+            className="font-medium text-primary"
+            onClick={() => emailRef.current?.focus()}
           >
-            Сбросить
-          </Button>
-        </SettingsCardFooter>
-      </SettingsCard>
+            Сменить почту
+          </button>
+        }
+      >
+        <div className="relative">
+          <span
+            aria-hidden
+            className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground"
+          >
+            <Mail className="size-4" />
+          </span>
+          <Input
+            ref={emailRef}
+            id="work-email"
+            type="email"
+            autoComplete="email"
+            value={value.email}
+            onChange={(event) => update({ email: event.target.value })}
+            className="h-10 bg-muted pr-32 pl-8 text-muted-foreground dark:bg-muted"
+          />
+          {value.email === saved.email && saved.email.length > 0 ? (
+            <Badge className="pointer-events-none absolute top-1/2 right-2 -translate-y-1/2 bg-success/15 text-success">
+              Подтверждена
+            </Badge>
+          ) : null}
+        </div>
+      </Field>
+
+      <Field
+        label="Отображаемое имя"
+        htmlFor="display-name"
+        hint="Так вас видят на курсорах и стикерах."
+      >
+        <IconInput
+          id="display-name"
+          icon={<AtSign className="size-4" />}
+          value={value.displayName}
+          onChange={(displayName) => update({ displayName })}
+        />
+      </Field>
+
+      <Field
+        label="О себе"
+        htmlFor="bio"
+        action={`${value.bio.length}/${BIO_LIMIT}`}
+        hint="Необязательно."
+      >
+        <Textarea
+          id="bio"
+          className="bg-card dark:bg-card"
+          maxLength={BIO_LIMIT}
+          value={value.bio}
+          onChange={(event) => update({ bio: event.target.value })}
+        />
+      </Field>
+
+      <CanvasPreview name={value.displayName || value.fullName} />
+
+      <SettingsCardFooter className="flex-wrap">
+        <Button type="submit" disabled={!dirty || value.fullName.trim().length === 0}>
+          <Check />
+          Сохранить
+        </Button>
+        {message ? <p className="text-sm text-muted-foreground">{message}</p> : null}
+        <Button
+          type="button"
+          variant="ghost"
+          className="ml-auto"
+          disabled={!dirty}
+          onClick={onReset}
+        >
+          Сбросить
+        </Button>
+      </SettingsCardFooter>
     </form>
   );
 }
 
 function CanvasPreview({ name }: { name: string }) {
   return (
-    <div className="rounded-xl border bg-muted/50 p-4">
+    <div className="rounded-xl bg-accent/60 p-4 dark:bg-accent/30">
       <div className="mb-3 flex items-center justify-between gap-3 text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
         <span>Превью холста</span>
         <span>Как на доске</span>

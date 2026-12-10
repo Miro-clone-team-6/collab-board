@@ -57,12 +57,12 @@ function SettingsNavItem({
   ...props
 }: SettingsNavItemProps) {
   const vertical = useContext(OrientationContext) === "vertical";
-  const variant = active && vertical ? "default" : "ghost";
   const itemClass = cn(
     "gap-2 font-medium",
     vertical ? "h-9 w-full justify-start px-2.5" : "h-10 px-4 disabled:opacity-100",
     !active && "text-muted-foreground",
-    active && !vertical && "bg-accent text-primary hover:bg-accent hover:text-primary",
+    active &&
+      "bg-accent text-primary hover:bg-accent hover:text-primary dark:text-accent-foreground dark:hover:bg-accent dark:hover:text-accent-foreground",
     className,
   );
 
@@ -74,12 +74,15 @@ function SettingsNavItem({
           aria-hidden="true"
           className={cn(
             "ml-auto size-1.5 rounded-full",
-            indicator === "success" ? "bg-success" : "bg-sticky-orange",
+            indicator === "success" ? "bg-success" : "bg-amber-500",
           )}
         />
       ) : null}
-      {active && !vertical && !indicator ? (
-        <span aria-hidden="true" className="size-1.5 rounded-full bg-current" />
+      {active && !indicator ? (
+        <span
+          aria-hidden="true"
+          className={cn("size-1.5 rounded-full bg-current", vertical && "ml-auto")}
+        />
       ) : null}
     </>
   );
@@ -88,7 +91,7 @@ function SettingsNavItem({
   if (render) {
     return cloneElement(render as ReactElement<Record<string, unknown>>, {
       ...props,
-      className: cn(buttonVariants({ variant }), itemClass, render.props.className),
+      className: cn(buttonVariants({ variant: "ghost" }), itemClass, render.props.className),
       children: content,
       "data-slot": "settings-nav-item",
       "data-active": active,
@@ -100,7 +103,7 @@ function SettingsNavItem({
     <Button
       type="button"
       {...props}
-      variant={variant}
+      variant="ghost"
       className={itemClass}
       data-slot="settings-nav-item"
       data-active={active}

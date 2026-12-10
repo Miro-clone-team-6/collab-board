@@ -7,7 +7,7 @@ import {
   SettingsCard,
   SettingsCardFooter,
 } from "@packages/ui/components";
-import { Lock } from "lucide-react";
+import { KeyRound, Lock, RotateCcw, SquareCheck } from "lucide-react";
 
 import type { PasswordDraft } from "../model/draft";
 
@@ -27,7 +27,7 @@ export function PasswordForm({
   const invalid = error !== null;
 
   return (
-    <section className="flex flex-col gap-3">
+    <section className="flex flex-col gap-3 border-t pt-8">
       <div>
         <h2 className="text-base font-semibold">Смена пароля</h2>
         <p className="mt-1 text-sm text-muted-foreground">
@@ -46,6 +46,7 @@ export function PasswordForm({
               id="current-password"
               autoComplete="current-password"
               icon={<Lock className="size-4" />}
+              className="bg-muted/50"
               showLabel="Показать пароль"
               hideLabel="Скрыть пароль"
               value={value.current}
@@ -53,10 +54,12 @@ export function PasswordForm({
               onChange={(event) => onChange({ ...value, current: event.target.value })}
             />
           </Field>
-          <div className="grid gap-4 sm:grid-cols-2">
+          <div className="grid gap-4 @md:grid-cols-2">
             <Field label="Новый пароль" htmlFor="new-password">
               <PasswordInput
                 id="new-password"
+                icon={<KeyRound className="size-4" />}
+                className="bg-muted/50"
                 autoComplete="new-password"
                 showLabel="Показать пароль"
                 hideLabel="Скрыть пароль"
@@ -69,6 +72,8 @@ export function PasswordForm({
             <Field label="Повтор пароля" htmlFor="confirm-password">
               <PasswordInput
                 id="confirm-password"
+                icon={<SquareCheck className="size-4" />}
+                className="bg-muted/50"
                 autoComplete="new-password"
                 showLabel="Показать пароль"
                 hideLabel="Скрыть пароль"
@@ -79,11 +84,12 @@ export function PasswordForm({
               />
             </Field>
           </div>
-          <SettingsCardFooter>
+          <SettingsCardFooter className="flex-col items-stretch @md:flex-row @md:items-center">
             <p className={error ? "text-xs text-destructive" : "text-xs text-muted-foreground"}>
               {error ?? "Не меньше 8 символов, одна цифра и один символ."}
             </p>
-            <Button type="submit" variant="outline" className="ml-auto">
+            <Button type="submit" variant="secondary" className="shrink-0 @md:ml-auto">
+              <RotateCcw aria-hidden="true" />
               Обновить пароль
             </Button>
           </SettingsCardFooter>
