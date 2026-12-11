@@ -16,6 +16,7 @@ import {
   LayoutGrid,
   Settings,
   Share2,
+  SlidersHorizontal,
   Sparkles,
   Star,
   Trash2,
@@ -25,11 +26,16 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { CreateBoardButton } from "@/features/create-board";
 
+/** Постоянное меню слева. На узком экране вместо него `MobileSidebar`. */
 export function Sidebar() {
+  return <SidebarPanel className="hidden md:flex" />;
+}
+
+export function SidebarPanel({ className }: { className?: string }) {
   const pathname = usePathname();
 
   return (
-    <SidebarRoot aria-label="Основная навигация">
+    <SidebarRoot aria-label="Основная навигация" {...(className ? { className } : {})}>
       <SidebarHeader>
         <SidebarBrand>
           <Link href="/" className="flex items-center gap-2">
@@ -63,12 +69,16 @@ export function Sidebar() {
         </SidebarGroup>
         <SidebarGroup>
           <SidebarGroupLabel>Архив и настройки</SidebarGroupLabel>
+          <SidebarItem render={<Link href="/settings" />} active={pathname === "/settings"}>
+            <Settings className="size-4" />
+            Настройки
+          </SidebarItem>
           <SidebarItem disabled>
             <Trash2 className="size-4" />
             Корзина
           </SidebarItem>
           <SidebarItem disabled>
-            <Settings className="size-4" />
+            <SlidersHorizontal className="size-4" />
             Настройки пространства
           </SidebarItem>
         </SidebarGroup>

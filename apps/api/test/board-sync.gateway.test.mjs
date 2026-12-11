@@ -6,6 +6,7 @@ import { Test } from "@nestjs/testing";
 import { BoardJoinAckSchema, BoardLeaveAckSchema, BoardPatchAckSchema } from "@packages/contracts";
 import { io } from "socket.io-client";
 import { AppModule } from "../dist/app.module.js";
+import { authConfig, readAuthConfig } from "../dist/config/auth.config.js";
 import { configureApp } from "../dist/configure-app.js";
 import { PrismaService } from "../dist/prisma/prisma.service.js";
 
@@ -22,9 +23,14 @@ const updatedElement = { ...element, x: 100 };
 
 const timeout = 5_000;
 const emptySnapshot = { elements: [], files: {} };
+const testAuthConfig = readAuthConfig({
+  JWT_ACCESS_SECRET: "test-access-secret-at-least-32-characters",
+});
 
 async function listen(port = 0) {
   const module = await Test.createTestingModule({ imports: [AppModule] })
+    .overrideProvider(authConfig.KEY)
+    .useValue(testAuthConfig)
     .overrideProvider(PrismaService)
     .useValue({ $queryRaw: async () => [{ "?column?": 1 }] })
     .compile();
@@ -121,6 +127,26 @@ test("the API serves HTTP and accepts board patches on the same port", async (t)
   const moved = { elements: [{ element: { ...rectangle, x: 200 }, revision: 2 }], files: {} };
   assert.deepEqual(await peer.patch(moved.elements[0].element, 1, {}), { ok: true, data: moved });
   assert.deepEqual(await sender.receive(), moved);
+});
+
+test("global HTTP auth guards protect REST while Socket.IO keeps its existing protocol", async (t) => {
+  const { connect, url } = await startRoom(t);
+  const me = await fetch(new URL("/api/v1/auth/me", url));
+  assert.equal(me.status, 401);
+
+  const otherOrigin = await fetch(new URL("/api/v1/auth/logout", url), {
+    method: "POST",
+    headers: { Origin: "https://untrusted.example" },
+  });
+  assert.equal(otherOrigin.status, 403);
+
+  const client = await connect("without-jwt");
+  assert.deepEqual(client.snapshot, emptySnapshot);
+  assert.deepEqual(await client.patch(element, null, {}), {
+    ok: true,
+    data: { elements: [{ element, revision: 1 }], files: {} },
+  });
+  assert.deepEqual(await client.leave("without-jwt"), { ok: true });
 });
 
 test("BoardSyncGateway accepts a linked move atomically and rejects the competing stale move", async (t) => {

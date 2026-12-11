@@ -25,10 +25,11 @@ npm install --global pnpm@12.18.0
 ```bash
 pnpm install
 
-# переменные окружения (значений по умолчанию достаточно)
+# переменные окружения
 cp .env.example .env
 cp apps/api/.env.example apps/api/.env
 cp apps/web/.env.example apps/web/.env.local
+# Запишите в JWT_ACCESS_SECRET в корневом .env вывод openssl rand -base64 48.
 
 pnpm infra:up      # PostgreSQL в Docker
 pnpm db:migrate    # миграции
@@ -47,6 +48,8 @@ pnpm dev           # сборка зависимых пакетов, web :3000, 
 | Swagger UI | http://localhost:3001/docs |
 
 ## Запуск всего стека в Docker
+
+Создайте корневой `.env` из `.env.example` и заполните `JWT_ACCESS_SECRET`, как при локальном запуске.
 
 ```bash
 docker compose up --build -d --wait

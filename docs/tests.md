@@ -167,6 +167,7 @@ Compose-проект и публикует только порт web на `127.0
   export COMPOSE_PROJECT_NAME=collab-smoke-local
   export POSTGRES_USER=smoke POSTGRES_PASSWORD=smoke-local POSTGRES_DB=collab_smoke
   export SMOKE_WEB_PORT=13000
+  export JWT_ACCESS_SECRET="$(openssl rand -base64 48)"
   trap 'docker compose down' EXIT
   docker compose up --build -d --wait && node scripts/smoke-containers.mjs
 )

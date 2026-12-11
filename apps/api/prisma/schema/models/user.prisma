@@ -1,10 +1,17 @@
 model User {
-  id        String   @id @default(uuid())
-  email     String   @unique
-  name      String?
-  avatarUrl String?
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  id           String   @id @default(uuid())
+  email        String   @unique
+  name         String
+  passwordHash String
+  avatarUrl    String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  refreshSessions     RefreshSession[]
+  ownedBoards         Board[]          @relation("BoardOwner")
+  deletedBoards       Board[]          @relation("BoardDeletedBy")
+  boardMemberships    BoardMember[]
+  createdBoardInvites BoardInvite[]
 
   @@map("users")
 }
