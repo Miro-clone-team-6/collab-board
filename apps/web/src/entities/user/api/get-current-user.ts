@@ -1,6 +1,6 @@
+import { getStoredUser } from "../model/current-user";
 import type { User } from "../model/types";
 
-// Заглушка до появления авторизации.
 export function getCurrentUser(): User {
-  return { id: "1", name: "Алекс" };
+  return getStoredUser() ?? { id: "", name: "", email: "" };
 }

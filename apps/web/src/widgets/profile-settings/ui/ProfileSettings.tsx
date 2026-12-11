@@ -53,8 +53,12 @@ const sectionCopy: Record<Exclude<SectionId, "profile">, string> = {
 export function ProfileSettings() {
   const user = getCurrentUser();
   const savedPhoto = useRef<string | null>(null);
-  const [saved, setSaved] = useState<ProfileDraft>(() => createProfileDraft(user.name));
-  const [draft, setDraft] = useState<ProfileDraft>(() => createProfileDraft(user.name));
+  const [saved, setSaved] = useState<ProfileDraft>(() =>
+    createProfileDraft(user.name, user.email || undefined),
+  );
+  const [draft, setDraft] = useState<ProfileDraft>(() =>
+    createProfileDraft(user.name, user.email || undefined),
+  );
   const [section, setSection] = useState<SectionId>("profile");
   const [profileMessage, setProfileMessage] = useState<string | null>(null);
   const [photoError, setPhotoError] = useState<string | null>(null);
