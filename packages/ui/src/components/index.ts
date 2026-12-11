@@ -11,6 +11,7 @@ export type { BadgeProps } from "./badge/Badge";
 export { Badge, badgeVariants } from "./badge/Badge";
 export { Breadcrumb } from "./breadcrumb/Breadcrumb";
 export type { BreadcrumbItem, BreadcrumbProps } from "./breadcrumb/types";
+export type { ButtonProps } from "./button/Button";
 export { Button, buttonVariants } from "./button/Button";
 export type { CardProps } from "./card/Card";
 export {
@@ -42,8 +43,8 @@ export {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuGroup,
+  DropdownMenuGroupLabel,
   DropdownMenuItem,
-  DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "./dropdown-menu/DropdownMenu";

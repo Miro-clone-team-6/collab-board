@@ -8,11 +8,12 @@ const buttonVariants = cva(
   {
     variants: {
       variant: {
-        default: "bg-primary text-primary-foreground hover:bg-primary/90 hover:shadow-sm",
+        default:
+          "bg-primary text-primary-foreground hover:bg-primary-hover hover:shadow-sm active:bg-primary-active",
         secondary:
           "border-border bg-card text-foreground hover:border-border-hover hover:bg-secondary aria-expanded:bg-secondary dark:border-input dark:bg-card dark:hover:bg-secondary/80",
         outline:
-          "border-border bg-card text-foreground hover:border-border-hover hover:bg-muted hover:text-foreground aria-expanded:bg-muted aria-expanded:text-foreground dark:border-input dark:bg-input/30 dark:hover:bg-input/50",
+          "border-border bg-transparent text-foreground hover:border-border-hover hover:bg-muted hover:text-foreground aria-expanded:bg-muted aria-expanded:text-foreground dark:border-input dark:bg-input/30 dark:hover:bg-input/50",
         ghost:
           "text-muted-foreground hover:bg-muted hover:text-foreground aria-expanded:bg-muted aria-expanded:text-foreground dark:hover:bg-muted/50",
         destructive:
@@ -39,6 +40,11 @@ const buttonVariants = cva(
   },
 );
 
+type ButtonProps = ButtonPrimitive.Props &
+  VariantProps<typeof buttonVariants> & {
+    loading?: boolean | undefined;
+  };
+
 function Button({
   className,
   variant = "default",
@@ -47,10 +53,7 @@ function Button({
   disabled,
   children,
   ...props
-}: ButtonPrimitive.Props &
-  VariantProps<typeof buttonVariants> & {
-    loading?: boolean;
-  }) {
+}: ButtonProps) {
   return (
     <ButtonPrimitive
       data-slot="button"
@@ -67,3 +70,4 @@ function Button({
 }
 
 export { Button, buttonVariants };
+export type { ButtonProps };

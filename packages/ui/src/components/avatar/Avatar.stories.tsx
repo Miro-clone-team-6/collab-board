@@ -40,10 +40,14 @@ export const Group: Story = {
         <AvatarFallback>AC</AvatarFallback>
       </Avatar>
       <Avatar size="md">
-        <AvatarFallback className="bg-success-subtle text-success">MR</AvatarFallback>
+        <AvatarFallback className="bg-success-subtle text-success-subtle-foreground">
+          MR
+        </AvatarFallback>
       </Avatar>
       <Avatar size="md">
-        <AvatarFallback className="bg-generation-subtle text-generation">SL</AvatarFallback>
+        <AvatarFallback className="bg-generation-subtle text-generation dark:text-foreground">
+          SL
+        </AvatarFallback>
       </Avatar>
       <AvatarGroupCount size="md">+3</AvatarGroupCount>
     </AvatarGroup>

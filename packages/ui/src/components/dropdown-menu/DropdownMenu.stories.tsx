@@ -6,8 +6,8 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuGroup,
+  DropdownMenuGroupLabel,
   DropdownMenuItem,
-  DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "./DropdownMenu";
@@ -31,7 +31,7 @@ export const BoardActions: Story = {
       </DropdownMenuTrigger>
       <DropdownMenuContent>
         <DropdownMenuGroup>
-          <DropdownMenuLabel>Действия</DropdownMenuLabel>
+          <DropdownMenuGroupLabel>Действия</DropdownMenuGroupLabel>
           <DropdownMenuItem>
             <ExternalLink />
             Открыть
@@ -44,7 +44,7 @@ export const BoardActions: Story = {
             <Copy />
             Дублировать
           </DropdownMenuItem>
-          <DropdownMenuItem>
+          <DropdownMenuItem disabled>
             <FolderInput />
             Переместить…
           </DropdownMenuItem>

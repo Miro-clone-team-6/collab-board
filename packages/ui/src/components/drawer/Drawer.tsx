@@ -37,7 +37,7 @@ function DrawerContent({
   children,
   ...props
 }: Omit<ComponentProps<typeof Dialog.Popup>, "className" | "title"> & {
-  className?: string;
+  className?: string | undefined;
   side?: DrawerSide | undefined;
   title: string;
 }) {

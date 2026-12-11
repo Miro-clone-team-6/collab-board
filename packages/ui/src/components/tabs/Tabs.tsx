@@ -25,7 +25,7 @@ const tabsListVariants = cva("inline-flex items-center", {
 });
 
 const tabsTriggerVariants = cva(
-  "inline-flex shrink-0 items-center justify-center gap-1.5 whitespace-nowrap transition-all duration-150 outline-none select-none focus-visible:ring-3 focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-50 [&_svg]:size-4 [&_svg]:shrink-0",
+  "inline-flex shrink-0 items-center justify-center gap-1.5 whitespace-nowrap transition-all duration-150 outline-none select-none focus-visible:ring-3 focus-visible:ring-ring/50 data-disabled:pointer-events-none data-disabled:opacity-50 [&_svg]:size-4 [&_svg]:shrink-0",
   {
     variants: {
       variant: {
@@ -42,7 +42,10 @@ const tabsTriggerVariants = cva(
   },
 );
 
-type TabsListProps = ComponentProps<typeof Primitive.List> & VariantProps<typeof tabsListVariants>;
+type TabsListProps = Omit<ComponentProps<typeof Primitive.List>, "className"> &
+  VariantProps<typeof tabsListVariants> & {
+    className?: string | undefined;
+  };
 
 function TabsList({ className, variant = "underline", ...props }: TabsListProps) {
   const resolvedVariant = variant ?? "underline";
@@ -59,7 +62,12 @@ function TabsList({ className, variant = "underline", ...props }: TabsListProps)
   );
 }
 
-function TabsTrigger({ className, ...props }: ComponentProps<typeof Primitive.Tab>) {
+function TabsTrigger({
+  className,
+  ...props
+}: Omit<ComponentProps<typeof Primitive.Tab>, "className"> & {
+  className?: string | undefined;
+}) {
   const variant = useContext(TabsVariantContext);
 
   return (
@@ -72,7 +80,12 @@ function TabsTrigger({ className, ...props }: ComponentProps<typeof Primitive.Ta
   );
 }
 
-function TabsContent({ className, ...props }: ComponentProps<typeof Primitive.Panel>) {
+function TabsContent({
+  className,
+  ...props
+}: Omit<ComponentProps<typeof Primitive.Panel>, "className"> & {
+  className?: string | undefined;
+}) {
   return (
     <Primitive.Panel
       data-slot="tabs-content"

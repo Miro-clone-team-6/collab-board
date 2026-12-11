@@ -1,6 +1,6 @@
 import { cva, type VariantProps } from "class-variance-authority";
 import { cn } from "cn";
-import type { ComponentProps } from "react";
+import type { ComponentProps, ElementType } from "react";
 
 const cardVariants = cva(
   "flex flex-col rounded-xl border bg-card text-card-foreground shadow-sm transition-all duration-150",
@@ -39,8 +39,9 @@ function Card({ className, interactive, selected, disabled, tone, ...props }: Ca
     <div
       data-slot="card"
       data-selected={selected ? "true" : undefined}
+      data-disabled={disabled ? "true" : undefined}
       data-tone={tone}
-      aria-disabled={disabled || undefined}
+      inert={disabled || undefined}
       className={cn(cardVariants({ interactive, selected, disabled, tone }), className)}
       {...props}
     />
@@ -57,9 +58,17 @@ function CardHeader({ className, ...props }: ComponentProps<"div">) {
   );
 }
 
-function CardTitle({ className, ...props }: ComponentProps<"h3">) {
+type CardTitleTag = "h1" | "h2" | "h3" | "h4" | "h5" | "h6" | "div";
+
+type CardTitleProps<T extends CardTitleTag = "h3"> = {
+  as?: T | undefined;
+} & Omit<ComponentProps<T>, "as">;
+
+function CardTitle<T extends CardTitleTag = "h3">({ as, className, ...props }: CardTitleProps<T>) {
+  const Tag = (as ?? "h3") as ElementType;
+
   return (
-    <h3
+    <Tag
       data-slot="card-title"
       className={cn("font-heading text-lg font-semibold leading-snug text-foreground", className)}
       {...props}

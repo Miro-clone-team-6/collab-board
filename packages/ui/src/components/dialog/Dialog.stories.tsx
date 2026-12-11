@@ -48,3 +48,37 @@ export const Default: Story = {
     </Dialog>
   ),
 };
+
+const sampleSections = Array.from({ length: 12 }, (_, index) => ({
+  id: `section-${index + 1}`,
+  title: `Раздел ${index + 1}`,
+  text: "Длинное содержимое модального окна прокручивается внутри DialogBody, а шапка и футер с кнопками остаются закреплёнными в области видимости.",
+}));
+
+export const TallContent: Story = {
+  render: () => (
+    <Dialog>
+      <DialogTrigger render={<Button variant="secondary" />}>Условия использования</DialogTrigger>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>Политика совместной работы</DialogTitle>
+          <DialogDescription>
+            Пример длинного содержимого со скроллом внутри тела диалога.
+          </DialogDescription>
+        </DialogHeader>
+        <DialogBody className="flex flex-col gap-4">
+          {sampleSections.map((section) => (
+            <div key={section.id} className="flex flex-col gap-1">
+              <p className="text-sm font-semibold text-foreground">{section.title}</p>
+              <p className="text-sm text-muted-foreground">{section.text}</p>
+            </div>
+          ))}
+        </DialogBody>
+        <DialogFooter>
+          <DialogClose render={<Button variant="secondary" />}>Отмена</DialogClose>
+          <DialogClose render={<Button />}>Принять условия</DialogClose>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  ),
+};

@@ -58,11 +58,10 @@ function AvatarFallback({ className, ...props }: AvatarPrimitive.Fallback.Props)
     <AvatarPrimitive.Fallback
       data-slot="avatar-fallback"
       className={cn(
-        "flex size-full items-center justify-center rounded-full bg-primary-light font-medium text-primary",
+        "flex size-full items-center justify-center rounded-full bg-primary-light text-sm font-medium text-accent-foreground",
         "group-data-[size=xs]/avatar:text-[10px]",
         "group-data-[size=sm]/avatar:text-xs",
         "group-data-[size=md]/avatar:text-xs",
-        "group-data-[size=default]/avatar:text-sm",
         "group-data-[size=lg]/avatar:text-base",
         "group-data-[size=xl]/avatar:text-2xl",
         className,
@@ -105,7 +104,7 @@ function AvatarBadge({
         "group-data-[size=md]/avatar:size-2 group-data-[size=md]/avatar:[&>svg]:hidden",
         "group-data-[size=default]/avatar:size-2.5 group-data-[size=default]/avatar:[&>svg]:size-2",
         "group-data-[size=lg]/avatar:size-3 group-data-[size=lg]/avatar:[&>svg]:size-2",
-        "group-data-[size=xl]/avatar:size-4 group-data-[size=xl]/avatar:[&>svg]:size-2.5",
+        "group-data-[size=xl]/avatar:right-1 group-data-[size=xl]/avatar:bottom-1 group-data-[size=xl]/avatar:size-4 group-data-[size=xl]/avatar:[&>svg]:size-2.5",
         className,
       )}
       {...props}
@@ -137,7 +136,8 @@ function AvatarGroupCount({
       data-size={size}
       className={cn(
         avatarVariants({ size }),
-        "items-center justify-center bg-secondary text-xs font-medium text-muted-foreground ring-2 ring-card",
+        "items-center justify-center bg-secondary font-medium text-muted-foreground ring-2 ring-card",
+        "data-[size=xs]:text-[10px] data-[size=sm]:text-xs data-[size=md]:text-xs data-[size=default]:text-sm data-[size=lg]:text-base data-[size=xl]:text-2xl",
         className,
       )}
       {...props}

@@ -26,6 +26,13 @@ const sortOptions = {
   name: "По названию (А–Я)",
 } as const;
 
+const timezoneOptions = Object.fromEntries(
+  Array.from({ length: 12 }, (_, index) => [
+    `utc-${index}`,
+    `UTC+${index}:00 — Часовой пояс региона ${index + 1}`,
+  ]),
+);
+
 export const Default: Story = {
   render: () => (
     <div className="w-64">
@@ -40,6 +47,36 @@ export const Default: Story = {
             <SelectItem value="created">{sortOptions.created}</SelectItem>
           </SelectGroup>
           <SelectSeparator />
+          <SelectItem value="name">{sortOptions.name}</SelectItem>
+        </SelectContent>
+      </Select>
+    </div>
+  ),
+};
+
+export const StatesAndLongList: Story = {
+  render: () => (
+    <div className="flex w-64 flex-col gap-4">
+      <Select items={timezoneOptions}>
+        <SelectTrigger aria-label="Часовой пояс">
+          <SelectValue placeholder="Выберите часовой пояс…" />
+        </SelectTrigger>
+        <SelectContent>
+          {Object.entries(timezoneOptions).map(([value, label]) => (
+            <SelectItem key={value} value={value}>
+              {label}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+
+      <Select items={sortOptions}>
+        <SelectTrigger aria-label="Поле с ошибкой" aria-invalid="true">
+          <SelectValue placeholder="Обязательное поле" />
+        </SelectTrigger>
+        <SelectContent>
+          <SelectItem value="updated">{sortOptions.updated}</SelectItem>
+          <SelectItem value="created">{sortOptions.created}</SelectItem>
           <SelectItem value="name">{sortOptions.name}</SelectItem>
         </SelectContent>
       </Select>

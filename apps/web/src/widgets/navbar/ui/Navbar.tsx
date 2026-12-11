@@ -18,7 +18,7 @@ export function Navbar({ menu }: { menu?: ReactNode }) {
         placeholder="Поиск досок, карточек, тегов..."
         startIcon={<Search />}
         wrapperClassName="min-w-0 flex-1"
-        className="h-9 border-transparent bg-muted focus-visible:border-ring"
+        className="h-9 border-transparent bg-muted dark:bg-muted"
         disabled
       />
       <NavbarActions>

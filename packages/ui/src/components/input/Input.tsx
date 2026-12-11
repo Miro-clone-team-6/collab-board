@@ -3,46 +3,37 @@ import { cn } from "cn";
 import type { ComponentProps, ReactNode } from "react";
 
 type InputProps = ComponentProps<"input"> & {
-  startIcon?: ReactNode;
-  endAction?: ReactNode;
-  wrapperClassName?: string;
+  startIcon?: ReactNode | undefined;
+  endAction?: ReactNode | undefined;
+  wrapperClassName?: string | undefined;
 };
 
 function Input({ className, wrapperClassName, type, startIcon, endAction, ...props }: InputProps) {
-  const input = (
-    <InputPrimitive
-      type={type}
-      data-slot="input"
+  return (
+    <div
+      data-slot="input-wrapper"
       className={cn(
-        "h-11 w-full min-w-0 rounded-lg border border-input bg-card px-3 py-2 text-sm text-foreground transition-colors duration-150 outline-none file:inline-flex file:h-6 file:border-0 file:bg-transparent file:text-sm file:font-medium file:text-foreground placeholder:text-muted-foreground hover:border-border-hover focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:pointer-events-none disabled:cursor-not-allowed disabled:bg-muted disabled:text-muted-foreground disabled:opacity-50 aria-invalid:border-destructive aria-invalid:ring-3 aria-invalid:ring-destructive/20 dark:bg-input/30 dark:disabled:bg-input/80 dark:aria-invalid:border-destructive/50 dark:aria-invalid:ring-destructive/40",
-        startIcon && "pl-10",
-        endAction && "pr-10",
+        "flex h-11 w-full min-w-0 items-center gap-2 rounded-lg border border-input bg-card px-3 text-foreground transition-colors duration-150 not-has-[input:disabled]:hover:border-border-hover has-[input:focus-visible]:border-ring has-[input:focus-visible]:ring-3 has-[input:focus-visible]:ring-ring/50 has-[input:disabled]:cursor-not-allowed has-[input:disabled]:bg-muted has-[input:disabled]:text-muted-foreground has-[input:disabled]:opacity-50 has-[input[aria-invalid=true]]:border-destructive has-[input[aria-invalid=true]]:ring-3 has-[input[aria-invalid=true]]:ring-destructive/20 dark:bg-input/30 dark:has-[input:disabled]:bg-input/80 dark:has-[input[aria-invalid=true]]:border-destructive/50 dark:has-[input[aria-invalid=true]]:ring-destructive/40",
+        endAction && "pr-2",
+        wrapperClassName,
         className,
       )}
-      {...props}
-    />
-  );
-
-  if (!startIcon && !endAction) {
-    return input;
-  }
-
-  return (
-    <div data-slot="input-wrapper" className={cn("relative w-full", wrapperClassName)}>
+    >
       {startIcon ? (
         <span
           aria-hidden="true"
-          className="pointer-events-none absolute top-1/2 left-3 flex size-4 -translate-y-1/2 items-center justify-center text-muted-foreground [&_svg]:size-4"
+          className="pointer-events-none flex size-4 shrink-0 items-center justify-center text-muted-foreground [&_svg]:size-4"
         >
           {startIcon}
         </span>
       ) : null}
-      {input}
-      {endAction ? (
-        <div className="absolute top-1/2 right-1.5 flex -translate-y-1/2 items-center">
-          {endAction}
-        </div>
-      ) : null}
+      <InputPrimitive
+        type={type}
+        data-slot="input"
+        className="h-full min-w-0 flex-1 bg-transparent text-base outline-none file:inline-flex file:h-7 file:border-0 file:bg-transparent file:text-sm file:font-medium file:text-foreground placeholder:text-muted-foreground disabled:pointer-events-none md:text-sm"
+        {...props}
+      />
+      {endAction ? <div className="flex shrink-0 items-center">{endAction}</div> : null}
     </div>
   );
 }

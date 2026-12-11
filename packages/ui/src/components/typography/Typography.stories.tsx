@@ -61,6 +61,9 @@ export const SemanticsAndPolymorphism: Story = {
         H2 styled as muted paragraph
       </Typography>
       <Typography variant="mono">A1B2-C3D4</Typography>
+      <div className="text-primary">
+        <Typography variant="body">Inherited parent color</Typography>
+      </div>
     </div>
   ),
   play: ({ canvas }) => {
@@ -68,6 +71,7 @@ export const SemanticsAndPolymorphism: Story = {
     const polyH3 = canvas.getByRole("heading", { name: "H2 styled as h3", level: 3 });
     const mutedP = canvas.getByText("H2 styled as muted paragraph", { selector: "p" });
     const mono = canvas.getByText("A1B2-C3D4", { selector: "code" });
+    const inherited = canvas.getByText("Inherited parent color", { selector: "p" });
 
     if (defaultH2.localName !== "h2" || polyH3.localName !== "h3" || mono.localName !== "code") {
       throw new Error("Typography should select the expected HTML tag");
@@ -76,13 +80,18 @@ export const SemanticsAndPolymorphism: Story = {
     const h2Style = getComputedStyle(defaultH2);
     const h3Style = getComputedStyle(polyH3);
     const pStyle = getComputedStyle(mutedP);
+    const inheritedStyle = getComputedStyle(inherited);
 
     if (h2Style.fontSize !== h3Style.fontSize || h2Style.fontWeight !== h3Style.fontWeight) {
       throw new Error("Polymorphic as override should preserve variant typography");
     }
 
     if (pStyle.color === h2Style.color) {
-      throw new Error("External text color class should override default foreground");
+      throw new Error("External text color class should override inherited foreground");
+    }
+
+    if (inheritedStyle.color === h2Style.color) {
+      throw new Error("Typography should inherit text color from parent container");
     }
   },
 };

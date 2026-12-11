@@ -1,11 +1,11 @@
 import { cva, type VariantProps } from "class-variance-authority";
 import { cn } from "cn";
-import type { ComponentPropsWithoutRef, ElementType, ReactNode } from "react";
+import type { ComponentPropsWithRef, ElementType, ReactNode } from "react";
 
-const typographyVariants = cva("text-foreground", {
+const typographyVariants = cva("", {
   variants: {
     variant: {
-      display: "font-heading text-5xl font-bold leading-[1.1] tracking-tight sm:text-6xl",
+      display: "font-heading text-[3.5rem] font-bold leading-[1.1] tracking-tight sm:text-[4rem]",
       h1: "font-heading text-[1.75rem] font-bold leading-[1.2] tracking-tight sm:text-[2rem]",
       h2: "font-heading text-[1.375rem] font-bold leading-[1.25] tracking-tight sm:text-2xl",
       h3: "font-heading text-lg font-semibold leading-[1.3] sm:text-xl",
@@ -42,7 +42,7 @@ type TypographyProps<T extends ElementType = "p"> = {
   as?: T | undefined;
   variant?: TypographyVariant | undefined;
   children?: ReactNode;
-} & Omit<ComponentPropsWithoutRef<T>, "as" | "variant" | "children">;
+} & Omit<ComponentPropsWithRef<T>, "as" | "variant" | "children">;
 
 function Typography<T extends ElementType = "p">({
   as,

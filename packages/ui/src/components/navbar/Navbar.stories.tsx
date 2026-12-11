@@ -19,10 +19,11 @@ export const Default: Story = {
   render: () => (
     <Navbar>
       <Input
+        aria-label="Поиск досок"
         startIcon={<Search />}
         placeholder="Search boards, cards, tags..."
         wrapperClassName="min-w-0 flex-1"
-        className="h-9 border-transparent bg-muted focus-visible:border-ring"
+        className="h-9 border-transparent bg-muted focus-visible:border-ring dark:bg-muted"
       />
       <NavbarActions>
         <span className="relative">

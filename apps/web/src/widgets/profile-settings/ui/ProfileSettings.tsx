@@ -140,10 +140,7 @@ export function ProfileSettings() {
 
       <div className="flex flex-col gap-8 @2xl:flex-row @2xl:items-start">
         <div className="flex flex-col gap-4 @2xl:w-52 @2xl:shrink-0">
-          <SettingsNav
-            aria-label="Разделы настроек"
-            className="grid @sm:grid-cols-2 @2xl:flex lg:w-full"
-          >
+          <SettingsNav className="grid @sm:grid-cols-2 @2xl:flex lg:w-full">
             {sections.map((item) => {
               const Icon = item.icon;
 

@@ -7,16 +7,16 @@ import { Button } from "../button/Button";
 import { Input } from "../input/Input";
 
 type PasswordInputProps = Omit<ComponentProps<typeof Input>, "type" | "startIcon" | "endAction"> & {
-  icon?: ReactNode;
-  showLabel?: string;
-  hideLabel?: string;
+  icon?: ReactNode | undefined;
+  showLabel?: string | undefined;
+  hideLabel?: string | undefined;
 };
 
 function PasswordInput({
   className,
   icon,
-  showLabel = "Show password",
-  hideLabel = "Hide password",
+  showLabel = "Показать пароль",
+  hideLabel = "Скрыть пароль",
   disabled,
   ...props
 }: PasswordInputProps) {

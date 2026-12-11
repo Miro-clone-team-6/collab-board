@@ -44,7 +44,7 @@ apps/web/src/widgets экраны: Link, данные, фичи
    не произвольным `zinc`. Сборка классов — через `cn` из пакета `cn`.
 
 Иконки в приложении — `lucide-react` в `apps/web`. В ките иконка передаётся слотом
-(`children`, `startIcon`, `endAction`), кроме встроенных индикаторов контролов (`Checkbox`, `Select`, `PasswordInput`).
+(`children`, `startIcon`, `endAction`), кроме встроенных индикаторов и контролов (`Button`, `Badge`, `Checkbox`, `Dialog`, `PasswordInput`, `Select`, `Toast`).
 
 ## Добавить компонент в кит
 

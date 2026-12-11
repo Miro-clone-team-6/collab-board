@@ -18,6 +18,9 @@ export const Underline: Story = {
         <TabsTrigger value="all">Все доски</TabsTrigger>
         <TabsTrigger value="mine">Мои</TabsTrigger>
         <TabsTrigger value="shared">Общие</TabsTrigger>
+        <TabsTrigger value="archived" disabled>
+          Архив
+        </TabsTrigger>
       </TabsList>
       <TabsContent value="all">
         <p className="text-sm text-muted-foreground">Все доступные доски пространства.</p>
@@ -27,6 +30,9 @@ export const Underline: Story = {
       </TabsContent>
       <TabsContent value="shared">
         <p className="text-sm text-muted-foreground">Доски с совместным доступом.</p>
+      </TabsContent>
+      <TabsContent value="archived">
+        <p className="text-sm text-muted-foreground">Архивные доски.</p>
       </TabsContent>
     </Tabs>
   ),
