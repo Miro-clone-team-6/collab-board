@@ -6,6 +6,7 @@
 @import "tailwindcss";
 @import "@fontsource-variable/inter/wght.css";
 @import "@fontsource-variable/plus-jakarta-sans/wght.css";
+@import "@fontsource-variable/jetbrains-mono/wght.css";
 
 /*
  * Классы компонентов UI-кита. Tailwind 4 сам ищет классы только в проекте, где идёт сборка,
@@ -19,7 +20,7 @@
 
 :root {
   --radius: 0.5rem;
-  --background: #ffffff;
+  --background: #f8fafc;
   --foreground: #0f172a;
   --card: #ffffff;
   --card-foreground: #0f172a;
@@ -27,6 +28,8 @@
   --popover-foreground: #0f172a;
   --primary: #2563eb;
   --primary-foreground: #ffffff;
+  --primary-light: #dbeafe;
+  --primary-subtle: #eff6ff;
   --secondary: #f1f5f9;
   --secondary-foreground: #0f172a;
   --muted: #f1f5f9;
@@ -35,17 +38,23 @@
   --accent-foreground: #1d4ed8;
   --destructive: #ef4444;
   --destructive-foreground: #ffffff;
+  --destructive-subtle: #fee2e2;
   --success: #10b981;
   --success-foreground: #ffffff;
-  --warning: #b45309;
+  --success-subtle: #d1fae5;
+  --warning: #f59e0b;
+  --warning-foreground: #0f172a;
+  --warning-subtle: #fef3c7;
   --generation: #7c3aed;
   --generation-foreground: #ffffff;
   --generation-subtle: #ede9fe;
+  --overlay: rgba(0, 0, 0, 0.5);
   --border: #e2e8f0;
+  --border-hover: #cbd5e1;
   --input: #e2e8f0;
   --ring: #2563eb;
   /* Базовый цвет сцены для обеих тем. Инверсию в тёмной теме применяет сам Excalidraw. */
-  --canvas-scene-bg: #f8fafc;
+  --canvas-scene-bg: #fafbfc;
   --canvas-bg: var(--canvas-scene-bg);
   --canvas-grid: #e2e8f0;
 }
@@ -59,6 +68,8 @@
   --popover-foreground: #f8fafc;
   --primary: #3b82f6;
   --primary-foreground: #ffffff;
+  --primary-light: #1e3a8a;
+  --primary-subtle: #172554;
   --secondary: #1e293b;
   --secondary-foreground: #f8fafc;
   --muted: #1e293b;
@@ -67,13 +78,19 @@
   --accent-foreground: #dbeafe;
   --destructive: #f87171;
   --destructive-foreground: #0f172a;
+  --destructive-subtle: #450a0a;
   --success: #34d399;
   --success-foreground: #022c22;
+  --success-subtle: #064e3b;
   --warning: #fbbf24;
+  --warning-foreground: #0f172a;
+  --warning-subtle: #451a03;
   --generation: #a78bfa;
   --generation-foreground: #0f172a;
   --generation-subtle: #4c1d95;
+  --overlay: rgba(0, 0, 0, 0.65);
   --border: #1e293b;
+  --border-hover: #334155;
   --input: #1e293b;
   --ring: #3b82f6;
   --canvas-bg: #020617;
@@ -90,6 +107,8 @@
   --color-popover-foreground: var(--popover-foreground);
   --color-primary: var(--primary);
   --color-primary-foreground: var(--primary-foreground);
+  --color-primary-light: var(--primary-light);
+  --color-primary-subtle: var(--primary-subtle);
   --color-secondary: var(--secondary);
   --color-secondary-foreground: var(--secondary-foreground);
   --color-muted: var(--muted);
@@ -98,13 +117,19 @@
   --color-accent-foreground: var(--accent-foreground);
   --color-destructive: var(--destructive);
   --color-destructive-foreground: var(--destructive-foreground);
+  --color-destructive-subtle: var(--destructive-subtle);
   --color-success: var(--success);
   --color-success-foreground: var(--success-foreground);
+  --color-success-subtle: var(--success-subtle);
   --color-warning: var(--warning);
+  --color-warning-foreground: var(--warning-foreground);
+  --color-warning-subtle: var(--warning-subtle);
   --color-generation: var(--generation);
   --color-generation-foreground: var(--generation-foreground);
   --color-generation-subtle: var(--generation-subtle);
+  --color-overlay: var(--overlay);
   --color-border: var(--border);
+  --color-border-hover: var(--border-hover);
   --color-input: var(--input);
   --color-ring: var(--ring);
   --color-canvas-bg: var(--canvas-bg);
@@ -113,35 +138,21 @@
   --radius-sm: calc(var(--radius) - 4px);
   --radius-md: calc(var(--radius) - 2px);
   --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+  --radius-2xl: calc(var(--radius) + 8px);
 }
 
-/* Метрики типографики общие для светлой и тёмной тем. */
+/* Шрифты и тени дизайн-системы общие для светлой и тёмной тем. */
 @theme {
-  --font-ui-heading: "Plus Jakarta Sans Variable", var(--font-ui-body);
-  --font-ui-body: "Inter Variable", ui-sans-serif, system-ui, sans-serif;
-  --font-sans: var(--font-ui-body);
+  --font-heading: "Plus Jakarta Sans Variable", var(--font-sans);
+  --font-sans: "Inter Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono Variable", ui-monospace, SFMono-Regular, Menlo, monospace;
 
-  --text-ui-page-large: 2rem;
-  --text-ui-page-large--line-height: 1.2;
-  --text-ui-page-large--letter-spacing: -0.025em;
-  --text-ui-page: 1.5rem;
-  --text-ui-page--line-height: 1.25;
-  --text-ui-page--letter-spacing: -0.025em;
-  --text-ui-section: 1.25rem;
-  --text-ui-section--line-height: 1.3;
-  --text-ui-section--letter-spacing: 0em;
-  --text-ui-panel: 1rem;
-  --text-ui-panel--line-height: 1.5;
-  --text-ui-panel--letter-spacing: 0em;
-  --text-ui-card: 0.9375rem;
-  --text-ui-card--line-height: 1.5;
-  --text-ui-card--letter-spacing: -0.025em;
-  --text-ui-body: 0.875rem;
-  --text-ui-body--line-height: 1.5;
-  --text-ui-body--letter-spacing: 0em;
-  --text-ui-caption: 0.75rem;
-  --text-ui-caption--line-height: 1.4;
-  --text-ui-caption--letter-spacing: 0em;
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.05);
+  --shadow-md: 0 2px 8px rgba(0, 0, 0, 0.06);
+  --shadow-lg: 0 4px 16px rgba(0, 0, 0, 0.08);
+  --shadow-xl: 0 8px 32px rgba(0, 0, 0, 0.12);
+  --shadow-2xl: 0 16px 48px rgba(0, 0, 0, 0.16);
 }
 
 /* Палитра стикеров не зависит от темы. */

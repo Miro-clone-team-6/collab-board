@@ -1,13 +1,12 @@
 "use client";
 
-import { cn } from "cn";
 import { Eye, EyeOff } from "lucide-react";
 import { type ComponentProps, type ReactNode, useState } from "react";
 
 import { Button } from "../button/Button";
 import { Input } from "../input/Input";
 
-type PasswordInputProps = Omit<ComponentProps<typeof Input>, "type"> & {
+type PasswordInputProps = Omit<ComponentProps<typeof Input>, "type" | "startIcon" | "endAction"> & {
   icon?: ReactNode;
   showLabel?: string;
   hideLabel?: string;
@@ -24,34 +23,26 @@ function PasswordInput({
   const [visible, setVisible] = useState(false);
 
   return (
-    <div data-slot="password-input" className="relative">
-      {icon ? (
-        <span
-          aria-hidden
-          className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground"
+    <Input
+      type={visible ? "text" : "password"}
+      disabled={disabled}
+      startIcon={icon}
+      endAction={
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-sm"
+          disabled={disabled}
+          aria-label={visible ? hideLabel : showLabel}
+          aria-pressed={visible}
+          onClick={() => setVisible((current) => !current)}
         >
-          {icon}
-        </span>
-      ) : null}
-      <Input
-        type={visible ? "text" : "password"}
-        disabled={disabled}
-        className={cn("h-10 pr-10", icon && "pl-8", className)}
-        {...props}
-      />
-      <Button
-        type="button"
-        variant="ghost"
-        size="icon-sm"
-        disabled={disabled}
-        aria-label={visible ? hideLabel : showLabel}
-        aria-pressed={visible}
-        className="absolute top-1/2 right-1 -translate-y-1/2 text-muted-foreground"
-        onClick={() => setVisible((current) => !current)}
-      >
-        {visible ? <EyeOff /> : <Eye />}
-      </Button>
-    </div>
+          {visible ? <EyeOff /> : <Eye />}
+        </Button>
+      }
+      className={className}
+      {...props}
+    />
   );
 }
 

@@ -122,7 +122,7 @@ export function BoardEditorHeader({
         <span className="hidden text-lg lg:inline">CollabBoard</span>
       </Link>
       <Separator orientation="vertical" className="hidden h-5 self-center sm:block" />
-      <Typography as="h1" variant="toolbar" className="min-w-0">
+      <Typography as="h1" variant="body-medium" className="min-w-0">
         <span className="sr-only min-[375px]:hidden">Доска</span>
         <span className="hidden truncate px-2 py-1.5 min-[375px]:block">Доска</span>
       </Typography>

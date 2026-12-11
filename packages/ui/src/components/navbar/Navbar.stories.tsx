@@ -1,9 +1,10 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { Bell, CircleHelp } from "lucide-react";
+import { Bell, CircleHelp, Search } from "lucide-react";
 
 import { Avatar, AvatarFallback } from "../avatar/Avatar";
 import { Button } from "../button/Button";
-import { Navbar, NavbarActions, NavbarSearch } from "./Navbar";
+import { Input } from "../input/Input";
+import { Navbar, NavbarActions } from "./Navbar";
 
 const meta = {
   title: "UI/Navbar",
@@ -17,7 +18,12 @@ type Story = StoryObj<typeof meta>;
 export const Default: Story = {
   render: () => (
     <Navbar>
-      <NavbarSearch placeholder="Search boards, cards, tags..." />
+      <Input
+        startIcon={<Search />}
+        placeholder="Search boards, cards, tags..."
+        wrapperClassName="min-w-0 flex-1"
+        className="h-9 border-transparent bg-muted focus-visible:border-ring"
+      />
       <NavbarActions>
         <span className="relative">
           <Button variant="ghost" size="icon" aria-label="Notifications">
@@ -30,22 +36,6 @@ export const Default: Story = {
         </Button>
         <Avatar className="bg-primary after:border-transparent">
           <AvatarFallback className="bg-primary text-xs text-primary-foreground">A</AvatarFallback>
-        </Avatar>
-      </NavbarActions>
-    </Navbar>
-  ),
-};
-
-export const Compact: Story = {
-  render: () => (
-    <Navbar>
-      <NavbarSearch placeholder="Search boards, canvases, or teammates..." />
-      <NavbarActions>
-        <Button variant="ghost" size="icon" aria-label="Notifications">
-          <Bell className="size-4" />
-        </Button>
-        <Avatar className="bg-primary after:border-transparent">
-          <AvatarFallback className="bg-primary text-xs text-primary-foreground">JD</AvatarFallback>
         </Avatar>
       </NavbarActions>
     </Navbar>

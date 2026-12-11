@@ -1,7 +1,7 @@
 "use client";
 
-import { Button, NavbarActions, Navbar as NavbarRoot, NavbarSearch } from "@packages/ui/components";
-import { Bell, CircleHelp } from "lucide-react";
+import { Button, Input, NavbarActions, Navbar as NavbarRoot } from "@packages/ui/components";
+import { Bell, CircleHelp, Search } from "lucide-react";
 import type { ReactNode } from "react";
 import { getCurrentUser, UserAvatar } from "@/entities/user";
 import { ThemeToggle } from "@/features/toggle-theme";
@@ -13,7 +13,14 @@ export function Navbar({ menu }: { menu?: ReactNode }) {
   return (
     <NavbarRoot>
       {menu}
-      <NavbarSearch aria-label="Поиск" placeholder="Поиск досок, карточек, тегов..." disabled />
+      <Input
+        aria-label="Поиск"
+        placeholder="Поиск досок, карточек, тегов..."
+        startIcon={<Search />}
+        wrapperClassName="min-w-0 flex-1"
+        className="h-9 border-transparent bg-muted focus-visible:border-ring"
+        disabled
+      />
       <NavbarActions>
         <Button variant="ghost" size="icon" aria-label="Уведомления" disabled>
           <Bell className="size-4" />

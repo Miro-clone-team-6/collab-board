@@ -1,16 +1,10 @@
 "use client";
 
-import {
-  Button,
-  Field,
-  PasswordInput,
-  SettingsCard,
-  SettingsCardFooter,
-  Typography,
-} from "@packages/ui/components";
+import { Button, Field, PasswordInput, Typography } from "@packages/ui/components";
 import { KeyRound, Lock, RotateCcw, SquareCheck } from "lucide-react";
 
 import type { PasswordDraft } from "../model/draft";
+import { SettingsCard, SettingsCardFooter } from "./SettingsCard";
 
 export function PasswordForm({
   value,
@@ -30,7 +24,7 @@ export function PasswordForm({
   return (
     <section className="flex flex-col gap-3 border-t pt-8">
       <div>
-        <Typography as="h2" variant="section-strong">
+        <Typography as="h2" variant="h3">
           Смена пароля
         </Typography>
         <p className="mt-1 text-sm text-muted-foreground">

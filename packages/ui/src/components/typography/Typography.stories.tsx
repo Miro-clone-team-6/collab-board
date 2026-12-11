@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { Typography, type TypographyProps, type TypographyVariant } from "./Typography";
+import { Typography, type TypographyVariant } from "./Typography";
 
 const meta = {
   title: "UI/Typography",
@@ -10,40 +10,36 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-const examples: Record<TypographyVariant, [NonNullable<TypographyProps["as"]>, string]> = {
-  "page-large": ["h1", "Settings · Настройки"],
-  page: ["h2", "Design Team · Доски"],
-  section: ["h3", "Notification Matrix · Недавние доски"],
-  "section-strong": ["h3", "Public Profile · Публичный профиль"],
-  panel: ["h4", "Comments · Комментарии"],
-  toolbar: ["span", "Board Workspace · Доска"],
-  card: ["h4", "Q4 Strategic Roadmap · Дорожная карта"],
-  label: ["span", "Smart Digest Mode · Сводка"],
-  body: ["p", "Choose how to receive updates. Настройте получение уведомлений."],
-  caption: ["p", "Updated yesterday · Изменена вчера"],
+const examples: Record<TypographyVariant, string> = {
+  display: "Think together. Build together.",
+  h1: "Настройки рабочего пространства · Workspace Settings",
+  h2: "Недавние доски · Recent Boards",
+  h3: "Публичный профиль · Public Profile",
+  body: "Настройте уведомления и доступ к доскам для всей команды.",
+  "body-medium": "Умная группировка уведомлений активна",
+  caption: "Изменена 5 минут назад · Updated 5m ago",
+  label: "Электронная почта",
+  "section-label": "Пространства · Workspaces",
+  mono: "BOARD-4821 · 482-910",
 };
 
 function Scale() {
   return (
     <div className="min-h-screen bg-background p-6 text-foreground">
       <div className="mx-auto grid max-w-3xl gap-5">
-        {(Object.keys(examples) as TypographyVariant[]).map((variant) => {
-          const [as, example] = examples[variant];
-          return (
-            <div key={variant} className="grid gap-1 border-b pb-3">
-              <Typography as="span" variant="caption" className="text-muted-foreground">
-                {variant}
-              </Typography>
-              <Typography
-                as={as}
-                variant={variant}
-                className={variant === "caption" ? "text-muted-foreground" : undefined}
-              >
-                {example}
-              </Typography>
-            </div>
-          );
-        })}
+        {(Object.keys(examples) as TypographyVariant[]).map((variant) => (
+          <div key={variant} className="grid gap-1 border-b pb-3">
+            <Typography variant="section-label" className="text-muted-foreground">
+              {variant}
+            </Typography>
+            <Typography
+              variant={variant}
+              className={variant === "caption" ? "text-muted-foreground" : undefined}
+            >
+              {examples[variant]}
+            </Typography>
+          </div>
+        ))}
       </div>
     </div>
   );
@@ -52,42 +48,41 @@ function Scale() {
 export const Light: Story = { globals: { theme: "light" }, render: Scale };
 export const Dark: Story = { globals: { theme: "dark" }, render: Scale };
 
-export const SemanticsAndStyles: Story = {
+export const SemanticsAndPolymorphism: Story = {
   globals: { theme: "light" },
   parameters: { throwPlayFunctionExceptions: true },
   render: () => (
-    <div className="space-y-2 bg-background p-6 text-foreground">
-      <Typography as="h3" variant="page">
-        Page title as a heading
+    <div className="space-y-3 bg-background p-6 text-foreground">
+      <Typography variant="h2">Default semantic h2</Typography>
+      <Typography variant="h2" as="h3">
+        H2 styled as h3
       </Typography>
-      <Typography as="p" variant="page" className="text-muted-foreground">
-        Page title as a paragraph
+      <Typography variant="h2" as="p" className="text-muted-foreground">
+        H2 styled as muted paragraph
       </Typography>
+      <Typography variant="mono">A1B2-C3D4</Typography>
     </div>
   ),
   play: ({ canvas }) => {
-    const heading = canvas.getByRole("heading", { name: "Page title as a heading", level: 3 });
-    const paragraph = canvas.getByText("Page title as a paragraph", { selector: "p" });
-    if (heading.localName !== "h3") {
-      throw new Error("The heading should render as an h3 element");
+    const defaultH2 = canvas.getByRole("heading", { name: "Default semantic h2", level: 2 });
+    const polyH3 = canvas.getByRole("heading", { name: "H2 styled as h3", level: 3 });
+    const mutedP = canvas.getByText("H2 styled as muted paragraph", { selector: "p" });
+    const mono = canvas.getByText("A1B2-C3D4", { selector: "code" });
+
+    if (defaultH2.localName !== "h2" || polyH3.localName !== "h3" || mono.localName !== "code") {
+      throw new Error("Typography should select the expected HTML tag");
     }
 
-    const headingStyle = getComputedStyle(heading);
-    const paragraphStyle = getComputedStyle(paragraph);
+    const h2Style = getComputedStyle(defaultH2);
+    const h3Style = getComputedStyle(polyH3);
+    const pStyle = getComputedStyle(mutedP);
 
-    for (const style of [headingStyle, paragraphStyle]) {
-      if (
-        style.fontSize !== "24px" ||
-        style.fontWeight !== "700" ||
-        style.lineHeight !== "30px" ||
-        style.letterSpacing !== "-0.6px"
-      ) {
-        throw new Error("The page variant should retain its typography on either tag");
-      }
+    if (h2Style.fontSize !== h3Style.fontSize || h2Style.fontWeight !== h3Style.fontWeight) {
+      throw new Error("Polymorphic as override should preserve variant typography");
     }
 
-    if (paragraphStyle.color === headingStyle.color) {
-      throw new Error("The muted foreground class should change the paragraph color");
+    if (pStyle.color === h2Style.color) {
+      throw new Error("External text color class should override default foreground");
     }
   },
 };

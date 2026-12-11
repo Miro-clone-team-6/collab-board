@@ -9,14 +9,13 @@ import {
   buttonVariants,
   Field,
   Input,
-  SettingsCardFooter,
-  SettingsCardHeader,
   Textarea,
 } from "@packages/ui/components";
 import { AtSign, Check, Mail, Upload, UserRound } from "lucide-react";
 import { type ReactNode, useRef } from "react";
 
 import { BIO_LIMIT, type ProfileDraft } from "../model/draft";
+import { SettingsCardFooter, SettingsCardHeader } from "./SettingsCard";
 
 const MAX_PHOTO_BYTES = 5 * 1024 * 1024;
 
@@ -117,7 +116,6 @@ export function ProfileForm({
     >
       <SettingsCardHeader
         title="Публичный профиль"
-        titleVariant="section-strong"
         description="Имя и описание видны на курсорах и карточках доски."
       >
         <Badge variant="secondary" className="shrink-0 gap-1.5">

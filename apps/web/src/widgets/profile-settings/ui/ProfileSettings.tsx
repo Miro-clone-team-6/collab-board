@@ -1,16 +1,6 @@
 "use client";
 
-import {
-  Badge,
-  Button,
-  SettingsCard,
-  SettingsCardFooter,
-  SettingsCardHeader,
-  SettingsNav,
-  SettingsNavItem,
-  SidebarPromo,
-  Typography,
-} from "@packages/ui/components";
+import { Badge, Button, Typography } from "@packages/ui/components";
 import {
   Bell,
   Blocks,
@@ -23,7 +13,8 @@ import {
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { getCurrentUser } from "@/entities/user";
-
+import { PromoCard } from "@/shared/ui/promo-card/PromoCard";
+import { SettingsNav, SettingsNavItem } from "@/shared/ui/settings-nav/SettingsNav";
 import {
   createProfileDraft,
   emptyPassword,
@@ -33,6 +24,7 @@ import {
 } from "../model/draft";
 import { PasswordForm } from "./PasswordForm";
 import { ProfileForm } from "./ProfileForm";
+import { SettingsCard, SettingsCardFooter, SettingsCardHeader } from "./SettingsCard";
 
 const sections = [
   { id: "profile", label: "Профиль", icon: UserRound },
@@ -138,7 +130,7 @@ export function ProfileSettings() {
           <ChevronRight className="size-3" />
           Профиль
         </p>
-        <Typography as="h1" variant="page-large" className="mt-2">
+        <Typography as="h1" variant="h1" className="mt-2">
           Настройки
         </Typography>
         <p className="mt-1 max-w-2xl text-sm text-muted-foreground">
@@ -173,7 +165,7 @@ export function ProfileSettings() {
               );
             })}
           </SettingsNav>
-          <SidebarPromo>
+          <PromoCard>
             <p className="flex items-center gap-1.5 font-medium">
               <Sparkles className="size-4 text-generation" />
               Совместная работа
@@ -181,7 +173,7 @@ export function ProfileSettings() {
             <p className="mt-1 text-xs text-muted-foreground">
               Курсоры и присутствие на доске появятся вместе с совместным редактированием.
             </p>
-          </SidebarPromo>
+          </PromoCard>
         </div>
 
         <div className="flex min-w-0 flex-1 flex-col gap-8">
