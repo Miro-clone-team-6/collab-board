@@ -22,10 +22,10 @@ const BIO_LIMIT = 160;
 
 export { BIO_LIMIT };
 
-export function createProfileDraft(name: string): ProfileDraft {
+export function createProfileDraft(name: string, email = "alex@collab.local"): ProfileDraft {
   return {
     fullName: name,
-    email: "alex@collab.local",
+    email,
     displayName: name,
     bio: "Проектирую доски и стикеры.",
     photoUrl: null,
