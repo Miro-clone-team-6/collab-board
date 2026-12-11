@@ -9,6 +9,7 @@ import {
   SettingsNav,
   SettingsNavItem,
   SidebarPromo,
+  Typography,
 } from "@packages/ui/components";
 import {
   Bell,
@@ -137,7 +138,9 @@ export function ProfileSettings() {
           <ChevronRight className="size-3" />
           Профиль
         </p>
-        <h1 className="mt-2 text-3xl font-extrabold tracking-tight">Настройки</h1>
+        <Typography as="h1" variant="page-large" className="mt-2">
+          Настройки
+        </Typography>
         <p className="mt-1 max-w-2xl text-sm text-muted-foreground">
           Профиль, имя на доске и данные для входа.
         </p>

@@ -1,6 +1,6 @@
 "use client";
 
-import { Button } from "@packages/ui/components";
+import { Button, Typography } from "@packages/ui/components";
 import { Check, Copy, ExternalLink, LoaderCircle, Send } from "lucide-react";
 import { useState } from "react";
 import { TELEGRAM_PREVIEW } from "../model/constants/delivery-channels";
@@ -20,12 +20,12 @@ export function TelegramConnectionPanel() {
   return (
     <div className="mt-4 rounded-xl bg-accent/60 p-4 sm:p-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h3 className="flex items-center gap-2 text-sm font-semibold">
+        <Typography as="h3" variant="label" className="flex items-center gap-2">
           <span className="flex size-6 items-center justify-center rounded-full bg-primary text-primary-foreground">
             <Send aria-hidden="true" className="size-3.5" />
           </span>
           Connect your Telegram
-        </h3>
+        </Typography>
         <span className="flex items-center gap-2 text-xs text-muted-foreground italic">
           <LoaderCircle aria-hidden="true" className="size-3.5 animate-spin text-primary/40" />
           Waiting for connection...

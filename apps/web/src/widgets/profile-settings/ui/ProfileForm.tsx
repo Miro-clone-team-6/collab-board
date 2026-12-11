@@ -117,6 +117,7 @@ export function ProfileForm({
     >
       <SettingsCardHeader
         title="Публичный профиль"
+        titleVariant="section-strong"
         description="Имя и описание видны на курсорах и карточках доски."
       >
         <Badge variant="secondary" className="shrink-0 gap-1.5">

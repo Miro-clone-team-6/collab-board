@@ -1,10 +1,12 @@
-import { Badge } from "@packages/ui/components";
+import { Badge, Typography } from "@packages/ui/components";
 
 export function NotificationSettingsHeader() {
   return (
     <header className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
       <div className="flex flex-col gap-1">
-        <h1 className="text-2xl font-semibold tracking-tight">Notification Preferences</h1>
+        <Typography as="h1" variant="page">
+          Notification Preferences
+        </Typography>
         <p className="max-w-xl text-sm leading-6 text-muted-foreground">
           Choose how and when you want to receive updates about your boards and team activity.
         </p>

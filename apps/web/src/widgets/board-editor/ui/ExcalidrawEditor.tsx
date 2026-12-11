@@ -8,46 +8,50 @@ import {
   viewportCoordsToSceneCoords,
 } from "@excalidraw/excalidraw";
 import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
-import { StickyNote } from "lucide-react";
+import { cn } from "cn";
 import { useTheme } from "next-themes";
-import { useEffect, useRef, useState } from "react";
+import {
+  memo,
+  type Ref,
+  useCallback,
+  useEffect,
+  useEffectEvent,
+  useImperativeHandle,
+  useRef,
+  useState,
+} from "react";
 import { connectExcalidrawRoom } from "../model/excalidraw-room";
 import "@excalidraw/excalidraw/index.css";
-import { BoardConnectionStatus } from "../model/types";
+import type { BoardConnectionStatus } from "../model/types";
 
-const connectionIndicator = {
-  connecting: { label: "Подключение к доске", color: "bg-muted-foreground" },
-  connected: { label: "Доска подключена", color: "bg-emerald-500" },
-  syncing: { label: "Синхронизация правок", color: "bg-amber-500" },
-  reconnecting: { label: "Соединение с доской восстанавливается", color: "bg-amber-500" },
-  "join-rejected": { label: "Не удалось подключиться к доске", color: "bg-red-500" },
-  "join-capacity": { label: "Достигнут лимит досок. Подключитесь позже", color: "bg-red-500" },
-  invalid: {
-    label: "Правка осталась локальной. Проверьте её данные и размер",
-    color: "bg-red-500",
-  },
-  limit: { label: "Достигнут лимит доски. Правка осталась локальной", color: "bg-red-500" },
-  "file-conflict": { label: "Конфликт файлов. Правка осталась локальной", color: "bg-red-500" },
-  interrupted: { label: "Неподтверждённая правка осталась локальной", color: "bg-amber-500" },
-  conflict: { label: "Конфликт правок. Показано состояние сервера", color: "bg-red-500" },
-} satisfies Record<BoardConnectionStatus, { label: string; color: string }>;
+function getInitialScene() {
+  // Excalidraw applies its dark color filter to the scene when rendering.
+  const viewBackgroundColor = getComputedStyle(document.documentElement)
+    .getPropertyValue("--canvas-scene-bg")
+    .trim();
+  return viewBackgroundColor ? { appState: { viewBackgroundColor } } : null;
+}
 
-export default function ExcalidrawEditor({ boardId }: { boardId: string }) {
+const ExcalidrawEditor = memo(function ExcalidrawEditor({
+  boardId,
+  editorRef,
+  onConnectionChange,
+}: {
+  boardId: string;
+  editorRef: Ref<{ retry: () => void }>;
+  onConnectionChange: (status: BoardConnectionStatus) => void;
+}) {
   const [api, setApi] = useState<ExcalidrawImperativeAPI | null>(null);
-  const [connection, setConnection] = useState<BoardConnectionStatus>("connecting");
-  const { label, color } = connectionIndicator[connection];
   const { resolvedTheme } = useTheme();
+  const containerRef = useRef<HTMLDivElement>(null);
   const room = useRef<ReturnType<typeof connectExcalidrawRoom> | null>(null);
-  const canRetry =
-    connection === "join-capacity" ||
-    connection === "invalid" ||
-    connection === "limit" ||
-    connection === "file-conflict" ||
-    connection === "interrupted";
+  const reportConnection = useEffectEvent(onConnectionChange);
+
+  useImperativeHandle(editorRef, () => ({ retry: () => room.current?.retry() }), []);
 
   useEffect(() => {
     if (!api) return;
-    const activeRoom = connectExcalidrawRoom(boardId, api, setConnection);
+    const activeRoom = connectExcalidrawRoom(boardId, api, (status) => reportConnection(status));
     room.current = activeRoom;
     return () => {
       activeRoom.dispose();
@@ -55,7 +59,25 @@ export default function ExcalidrawEditor({ boardId }: { boardId: string }) {
     };
   }, [api, boardId]);
 
-  function addSticky() {
+  useEffect(() => {
+    const container = containerRef.current;
+    if (!api || !container) return;
+
+    const closeSearchOnBlur = (event: FocusEvent) => {
+      if (event.relatedTarget instanceof Node && container.contains(event.relatedTarget)) return;
+
+      const sidebar = api.getAppState().openSidebar;
+      if (sidebar?.name === "default" && sidebar.tab === "search") {
+        // Excalidraw's search listens on window until the search tab is unmounted.
+        api.toggleSidebar({ name: sidebar.name, force: false });
+      }
+    };
+
+    container.addEventListener("focusout", closeSearchOnBlur);
+    return () => container.removeEventListener("focusout", closeSearchOnBlur);
+  }, [api]);
+
+  const addSticky = useCallback(() => {
     if (!api) return;
     const state = api.getAppState();
     const center = viewportCoordsToSceneCoords(
@@ -80,40 +102,59 @@ export default function ExcalidrawEditor({ boardId }: { boardId: string }) {
       captureUpdate: CaptureUpdateAction.IMMEDIATELY,
     });
     api.setActiveTool({ type: "selection" });
-  }
+  }, [api]);
+
+  const renderTopRightUI = useCallback(
+    (isMobile: boolean) => (
+      <Button
+        aria-label="Добавить стикер"
+        className={cn(
+          "shrink-0 p-0! [--button-bg:var(--color-surface-low)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--focus-highlight-color) disabled:opacity-50",
+          // Keep the custom button out of the narrow row of drawing tools.
+          isMobile && "pointer-events-auto absolute top-16 left-0",
+        )}
+        disabled={!api}
+        onSelect={addSticky}
+        title="Добавить стикер"
+      >
+        <svg
+          aria-hidden="true"
+          width="16"
+          height="16"
+          viewBox="0 0 24 24"
+          fill="none"
+          strokeWidth="1.5"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          className="stroke-sticky-yellow-stroke"
+        >
+          <path
+            className="fill-sticky-yellow"
+            d="M4.5 2.75h15a1.75 1.75 0 0 1 1.75 1.75v10l-6.75 6.75h-10a1.75 1.75 0 0 1-1.75-1.75v-15A1.75 1.75 0 0 1 4.5 2.75Z"
+          />
+          <path
+            className="fill-sticky-yellow-fold"
+            d="M14.5 21.25v-5a1.75 1.75 0 0 1 1.75-1.75h5Z"
+          />
+          <path d="M7 8h10M7 12h5" />
+        </svg>
+      </Button>
+    ),
+    [api, addSticky],
+  );
 
   return (
-    <div className="absolute inset-0 flex flex-col">
-      <div className="flex shrink-0 items-center justify-end border-b border-border px-4 py-2">
-        {canRetry && (
-          <button type="button" className="text-sm underline" onClick={() => room.current?.retry()}>
-            {connection === "join-capacity" ? "Повторить подключение" : "Повторить отправку"}
-          </button>
-        )}
-        <output className="inline-flex size-6 shrink-0 items-center justify-center" title={label}>
-          <span aria-hidden="true" className={`size-2.5 rounded-full ${color}`} />
-          <span className="sr-only">{label}</span>
-        </output>
-      </div>
-      <div className="relative min-h-0 flex-1">
-        <Excalidraw
-          excalidrawAPI={setApi}
-          langCode="ru-RU"
-          theme={resolvedTheme === "dark" ? "dark" : "light"}
-          renderTopRightUI={() => (
-            <Button
-              aria-label="Добавить стикер"
-              className="shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-highlight-color)] disabled:opacity-50"
-              disabled={!api}
-              onSelect={addSticky}
-              style={{ padding: 0 }}
-              title="Добавить стикер"
-            >
-              <StickyNote aria-hidden="true" />
-            </Button>
-          )}
-        />
-      </div>
+    <div ref={containerRef} className="absolute inset-0">
+      <Excalidraw
+        excalidrawAPI={setApi}
+        initialData={getInitialScene}
+        langCode="ru-RU"
+        theme={resolvedTheme === "dark" ? "dark" : "light"}
+        handleKeyboardGlobally={false}
+        renderTopRightUI={renderTopRightUI}
+      />
     </div>
   );
-}
+});
+
+export default ExcalidrawEditor;
