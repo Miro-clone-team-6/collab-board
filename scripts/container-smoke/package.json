@@ -1,0 +1,7 @@
+{
+  "name": "container-smoke",
+  "private": true,
+  "dependencies": {
+    "socket.io-client": "catalog:"
+  }
+}

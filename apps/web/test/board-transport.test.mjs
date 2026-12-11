@@ -6,9 +6,23 @@ import { createTransport } from "../src/widgets/board-editor/model/transport.ts"
 
 const responseTimeout = 5_000;
 const reconnectDelay = 1_500; // Верхняя граница первой попытки с jitter Socket.IO.
-const patch = { changes: [], files: {} };
+const element = {
+  id: "rectangle",
+  isDeleted: false,
+  type: "rectangle",
+  x: 0,
+  y: 0,
+  width: 20,
+  height: 20,
+  angle: 0,
+  groupIds: [],
+  version: 1,
+  versionNonce: 0,
+};
+const patch = { changes: [{ element, baseRevision: null }], files: {} };
 const snapshot = { elements: [], files: {} };
-const patchAck = { ok: true, data: snapshot };
+const patchData = { elements: [{ element, revision: 1 }], files: {} };
+const patchAck = { ok: true, data: patchData };
 const boardId = "test-board";
 const joinAck = { ok: true, boardId, snapshot };
 const snapshotMessage = { event: "snapshot", data: snapshot };
@@ -38,9 +52,9 @@ function setup(t) {
       receive(data) {
         this.onmessage({ data });
       },
-      acknowledge(packet, result) {
+      acknowledge(packet, ...results) {
         const [, id] = /^42(\d+)\[/.exec(packet);
-        this.receive(`43${id}${JSON.stringify([result])}`);
+        this.receive(`43${id}${JSON.stringify(results)}`);
       },
       drop() {
         this.close();
@@ -137,6 +151,7 @@ test("only the current connection's missing snapshot triggers a reconnect", asyn
   await advance(3_500);
   assert.equal(second.closed, true);
 
+  await advance(250);
   const third = await open();
   await advance(responseTimeout);
   assert.equal(third.closed, false);
@@ -165,6 +180,7 @@ test("a stale ACK is ignored and only the latest unacknowledged patch times out"
 
   await advance(3_500);
   assert.equal(second.closed, true);
+  await advance(250);
   const third = await open();
   transport.send(patch);
   third.acknowledge(third.sent.at(-1), patchAck);
@@ -175,7 +191,7 @@ test("a stale ACK is ignored and only the latest unacknowledged patch times out"
     snapshotMessage,
     snapshotMessage,
     snapshotMessage,
-    { event: "patch", data: snapshot, own: true },
+    { event: "patch", data: patchData, own: true },
   ]);
   assert.equal(onReconnect.mock.callCount(), 2);
 });
@@ -202,8 +218,8 @@ test("dispose discards a buffered patch before Socket.IO cleans up its ACK", asy
 test("the transport waits for the joined board's snapshot before processing patches", async (t) => {
   const { transport, messages, open } = setup(t);
   const wire = await open({ withSnapshot: false });
-  const incoming = `42${JSON.stringify(["patch", snapshot])}`;
-  transport.send(patch);
+  const incoming = `42${JSON.stringify(["patch", patchData])}`;
+  assert.equal(transport.send(patch), false);
   wire.receive(incoming);
   await setImmediate();
   assert.deepEqual(wire.sent, ["40", wire.joinPacket]);
@@ -213,17 +229,143 @@ test("the transport waits for the joined board's snapshot before processing patc
   wire.receive(incoming);
   await setImmediate();
   assert.equal(transport.isOpen(), true);
-  assert.deepEqual(messages, [snapshotMessage, { event: "patch", data: snapshot }]);
+  assert.deepEqual(messages, [snapshotMessage, { event: "patch", data: patchData }]);
 });
 
-test("a snapshot for a different board does not open the transport", async (t) => {
-  const { transport, messages, onJoinRejected, open } = setup(t);
+test("an explicitly rejected join disconnects without false reconnect", async (t) => {
+  const { transport, messages, sockets, onJoinRejected, onReconnect, open, advance } = setup(t);
   const wire = await open({ withSnapshot: false });
-  wire.acknowledge(wire.joinPacket, { ...joinAck, boardId: "other-board" });
+  wire.acknowledge(wire.joinPacket, { ok: false, reason: "capacity" });
   await setImmediate();
+  await advance(responseTimeout);
 
   assert.equal(wire.closed, true);
   assert.equal(transport.isOpen(), false);
   assert.equal(onJoinRejected.mock.callCount(), 1);
+  assert.equal(onReconnect.mock.callCount(), 0);
+  assert.equal(sockets.length, 1);
   assert.deepEqual(messages, []);
+});
+
+for (const ack of [
+  { ...joinAck, boardId: "other-board" },
+  { ok: true, boardId, snapshot: {} },
+]) {
+  test("an invalid join ACK recovers with a fresh snapshot", async (t) => {
+    const { transport, messages, onJoinRejected, onReconnect, open, advance } = setup(t);
+    const wire = await open({ withSnapshot: false });
+    wire.acknowledge(wire.joinPacket, ack);
+    await setImmediate();
+
+    assert.equal(wire.closed, true);
+    assert.equal(transport.send(patch), false);
+    assert.equal(onJoinRejected.mock.callCount(), 0);
+    assert.equal(onReconnect.mock.callCount(), 1);
+    assert.deepEqual(messages, []);
+
+    await advance(250);
+    await open();
+    assert.deepEqual(messages, [snapshotMessage]);
+  });
+}
+
+for (const ack of [[], [{ ok: true, data: { elements: [] } }], [{ ok: false, elements: [] }]]) {
+  test("a missing or malformed patch ACK triggers a fresh join", async (t) => {
+    const { transport, messages, onReconnect, open, advance } = setup(t);
+    const wire = await open();
+    assert.equal(transport.send(patch), true);
+    wire.acknowledge(wire.sent.at(-1), ...ack);
+    await setImmediate();
+    assert.equal(wire.closed, true);
+    assert.equal(onReconnect.mock.callCount(), 1);
+    assert.deepEqual(messages, [snapshotMessage]);
+
+    await advance(250);
+    await open();
+    assert.deepEqual(messages, [snapshotMessage, snapshotMessage]);
+  });
+}
+
+test("a malformed broadcast reconnects and never reaches the editor", async (t) => {
+  const { messages, onReconnect, open, advance } = setup(t);
+  const wire = await open();
+  wire.receive(`42${JSON.stringify(["patch", { elements: [{ element }], files: {} }])}`);
+  await setImmediate();
+
+  assert.equal(wire.closed, true);
+  assert.equal(onReconnect.mock.callCount(), 1);
+  assert.deepEqual(messages, [snapshotMessage]);
+  await advance(250);
+  await open();
+  assert.deepEqual(messages, [snapshotMessage, snapshotMessage]);
+});
+
+test("validation and revision conflict ACKs reach the editor as different outcomes", async (t) => {
+  const { transport, messages, onReconnect, open } = setup(t);
+  const wire = await open();
+  transport.send(patch);
+  wire.acknowledge(wire.sent.at(-1), { ok: false, reason: "invalid" });
+  await setImmediate();
+  transport.send(patch);
+  wire.acknowledge(wire.sent.at(-1), { ok: false, reason: "conflict", elements: [] });
+  await setImmediate();
+
+  assert.deepEqual(messages, [
+    snapshotMessage,
+    { event: "rejected", reason: "invalid", patch },
+    { event: "conflict", data: { elements: [] } },
+  ]);
+  assert.equal(onReconnect.mock.callCount(), 0);
+});
+
+test("temporary join failure reopens the transport after the retry delay", async (t) => {
+  const { messages, sockets, onJoinRejected, onReconnect, open, advance } = setup(t);
+  const wire = await open({ withSnapshot: false });
+  wire.acknowledge(wire.joinPacket, { ok: false, reason: "internal" });
+  await setImmediate();
+  assert.equal(wire.closed, true);
+  assert.equal(onJoinRejected.mock.callCount(), 0);
+  assert.equal(onReconnect.mock.callCount(), 1);
+  await advance(249);
+  assert.equal(sockets.length, 1);
+  await advance(1);
+  await open();
+  assert.deepEqual(messages, [snapshotMessage]);
+});
+
+test("a successful ACK for another element causes a reconnect", async (t) => {
+  const { transport, messages, onReconnect, open, advance } = setup(t);
+  const wire = await open();
+  transport.send(patch);
+  wire.acknowledge(wire.sent.at(-1), {
+    ok: true,
+    data: { elements: [{ element: { ...element, id: "other" }, revision: 1 }], files: {} },
+  });
+  await setImmediate();
+  assert.equal(wire.closed, true);
+  assert.equal(onReconnect.mock.callCount(), 1);
+  assert.deepEqual(messages, [snapshotMessage]);
+  await advance(250);
+  await open();
+  assert.deepEqual(messages, [snapshotMessage, snapshotMessage]);
+});
+
+test("no-op ACKs may keep the element revision and return canonical file metadata", async (t) => {
+  const { transport, messages, onReconnect, open } = setup(t);
+  const wire = await open();
+  const file = {
+    id: "file",
+    dataURL: "data:image/png;base64,AAAA",
+    mimeType: "image/png",
+    created: 0,
+  };
+  transport.send({
+    changes: [{ element, baseRevision: 1 }],
+    files: { [file.id]: { ...file, version: 2 } },
+  });
+  const data = { ...patchData, files: { [file.id]: file } };
+  wire.acknowledge(wire.sent.at(-1), { ok: true, data });
+  await setImmediate();
+  assert.equal(onReconnect.mock.callCount(), 0);
+  assert.deepEqual(messages, [snapshotMessage, { event: "patch", data, own: true }]);
 });

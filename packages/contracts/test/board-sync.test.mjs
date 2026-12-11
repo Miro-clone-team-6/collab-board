@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  BOARD_SYNC_MAX_FILE_LENGTH,
   BoardChangeSchema,
   BoardElementSchema,
   BoardFileSchema,
@@ -11,6 +12,7 @@ import {
   BoardLeaveAckSchema,
   BoardLeaveSchema,
   BoardPatchAckSchema,
+  BoardPatchBroadcastSchema,
   BoardPatchSchema,
   BoardRevisionSchema,
   BoardSnapshotSchema,
@@ -18,7 +20,19 @@ import {
 } from "@packages/contracts";
 
 const boardId = "Demo_board-42";
-const element = { id: "rectangle-1", isDeleted: false };
+const element = {
+  id: "rectangle-1",
+  isDeleted: false,
+  type: "rectangle",
+  x: 0,
+  y: 0,
+  width: 20,
+  height: 20,
+  angle: 0,
+  groupIds: [],
+  version: 1,
+  versionNonce: 0,
+};
 const file = {
   id: "image-file",
   mimeType: "image/png",
@@ -84,7 +98,10 @@ test("board files reject an unsupported MIME type", () => {
 test("join ACKs accept a snapshot on success or an explicit failure", () => {
   const success = { ok: true, boardId, snapshot };
   assert.deepEqual(BoardJoinAckSchema.parse(success), success);
-  assert.deepEqual(BoardJoinAckSchema.parse({ ok: false }), { ok: false });
+  for (const reason of ["invalid", "busy", "capacity", "internal"]) {
+    assert.deepEqual(BoardJoinAckSchema.parse({ ok: false, reason }), { ok: false, reason });
+  }
+  assert.equal(BoardJoinAckSchema.safeParse({ ok: false }).success, false);
   assert.equal(BoardJoinAckSchema.safeParse({ ok: true, boardId }).success, false);
 });
 
@@ -94,16 +111,23 @@ test("leave ACKs accept both boolean outcomes", () => {
   assert.equal(BoardLeaveAckSchema.safeParse({ ok: "false" }).success, false);
 });
 
-test("patch ACKs accept a successful patch, conflicting elements or an empty rejection", () => {
+test("patch ACKs separate success, revision conflicts and other failures", () => {
   for (const ack of [
     { ok: true, data: snapshot },
-    { ok: false, elements: [entry] },
-    { ok: false, elements: [] },
+    { ok: false, reason: "conflict", elements: [entry] },
+    { ok: false, reason: "conflict", elements: [] },
+    { ok: false, reason: "invalid" },
+    { ok: false, reason: "limit" },
+    { ok: false, reason: "file-conflict", files: snapshot.files },
+    { ok: false, reason: "not-joined" },
+    { ok: false, reason: "internal" },
   ]) {
     assert.deepEqual(BoardPatchAckSchema.parse(ack), ack);
   }
   assert.equal(BoardPatchAckSchema.safeParse({ ok: true }).success, false);
   assert.equal(BoardPatchAckSchema.safeParse({ ok: false }).success, false);
+  assert.equal(BoardPatchAckSchema.safeParse({ ok: false, elements: [] }).success, false);
+  assert.equal(BoardPatchAckSchema.safeParse({ ok: false, reason: "conflict" }).success, false);
 });
 
 test("snapshots require versioned elements and a file dictionary", () => {
@@ -118,4 +142,118 @@ test("patches require changes with a base revision and a file dictionary", () =>
   assert.equal(BoardPatchSchema.safeParse({ ...patch, changes: [{ element }] }).success, false);
   assert.equal(BoardPatchSchema.safeParse({ ...patch, changes: {} }).success, false);
   assert.equal(BoardPatchSchema.safeParse({ ...patch, files: null }).success, false);
+});
+
+test("file-only patches work, empty and duplicate changes fail", () => {
+  assert.deepEqual(BoardPatchSchema.parse({ changes: [], files: patch.files }), {
+    changes: [],
+    files: patch.files,
+  });
+  assert.equal(BoardPatchSchema.safeParse({ changes: [], files: {} }).success, false);
+  assert.equal(BoardPatchSchema.safeParse({ ...patch, changes: [change, change] }).success, false);
+  assert.equal(BoardPatchBroadcastSchema.safeParse({ elements: [], files: {} }).success, false);
+  assert.equal(
+    BoardPatchBroadcastSchema.safeParse({ elements: [], files: patch.files }).success,
+    true,
+  );
+});
+
+test("element IDs and known numeric fields are validated", () => {
+  for (const fields of [
+    { id: "" },
+    { id: " " },
+    { x: Infinity },
+    { x: "0" },
+    { height: -1 },
+    { version: 1.5 },
+    { versionNonce: NaN },
+    { updated: -1 },
+    { boundElements: [{ id: "", type: "text" }] },
+  ]) {
+    assert.equal(BoardElementSchema.safeParse({ ...element, ...fields }).success, false);
+  }
+  assert.equal(
+    BoardElementSchema.safeParse({ ...element, x: -0.5, versionNonce: -1 }).success,
+    true,
+  );
+});
+
+test("files require matching base64 data URLs and nonnegative integer metadata", () => {
+  for (const fields of [
+    { id: "" },
+    { dataURL: "https://example.com/image.png" },
+    { dataURL: "data:" },
+    { dataURL: "data:image/svg+xml;base64,AAAA" },
+    { dataURL: "data:image/png;base64,AA?=" },
+    { dataURL: "data:image/png;base64,AAA\n" },
+    { dataURL: "data:image/png;base64," },
+    { created: -1 },
+    { created: 1.5 },
+    { lastRetrieved: Infinity },
+    { version: -1 },
+  ]) {
+    assert.equal(BoardFileSchema.safeParse({ ...file, ...fields }).success, false);
+  }
+  assert.equal(
+    BoardFileSchema.safeParse({
+      ...file,
+      mimeType: "image/svg+xml",
+      dataURL: "data:image/svg+xml;base64,PHN2Zy8+",
+    }).success,
+    true,
+  );
+});
+
+test("the encoded size of an individual file is bounded", () => {
+  const prefix = "data:image/png;base64,";
+  const blocks = Math.floor((BOARD_SYNC_MAX_FILE_LENGTH - prefix.length) / 4);
+  const dataURL = prefix + "AAAA".repeat(blocks);
+  assert.equal(BoardFileSchema.safeParse({ ...file, dataURL }).success, true);
+  assert.equal(BoardFileSchema.safeParse({ ...file, dataURL: `${dataURL}AAAA` }).success, false);
+});
+
+test("critical renderer fields are required for live elements of each supported type", () => {
+  const cases = [
+    [
+      "line",
+      {
+        points: [
+          [0, 0],
+          [1, 1],
+        ],
+      },
+    ],
+    [
+      "arrow",
+      {
+        points: [
+          [0, 0],
+          [1, 1],
+        ],
+      },
+    ],
+    ["freedraw", { points: [[0, 0]], pressures: [0.5] }],
+    ["text", { text: "note", fontFamily: 5, fontSize: 20, lineHeight: 1.25 }],
+    ["image", { scale: [1, 1], fileId: file.id }],
+  ];
+  for (const [type, fields] of cases) {
+    assert.equal(BoardElementSchema.safeParse({ ...element, type }).success, false);
+    assert.equal(BoardElementSchema.safeParse({ ...element, type, ...fields }).success, true);
+  }
+  assert.equal(BoardElementSchema.safeParse({ ...element, groupIds: undefined }).success, false);
+});
+
+test("extra element data is bounded by both depth and value count", () => {
+  const deep = JSON.parse(`${"[".repeat(3500)}0${"]".repeat(3500)}`);
+  const wide = Array.from({ length: 65_536 }, () => 0);
+  for (const extra of [deep, wide]) {
+    assert.equal(
+      BoardElementSchema.safeParse({ ...element, customData: { extra } }).success,
+      false,
+    );
+  }
+  assert.equal(
+    BoardElementSchema.safeParse({ ...element, customData: { tags: ["keep"] } }).success,
+    true,
+  );
 });

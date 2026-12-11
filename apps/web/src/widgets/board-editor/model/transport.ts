@@ -1,20 +1,45 @@
-import type {
-  BoardId,
-  BoardPatch,
-  BoardSyncClientEvents,
-  BoardSyncServerEvents,
+import {
+  type BoardId,
+  BoardJoinAckSchema,
+  type BoardPatch,
+  BoardPatchAckSchema,
+  BoardPatchBroadcastSchema,
+  type BoardSnapshot,
+  type BoardSyncClientEvents,
+  type BoardSyncServerEvents,
 } from "@packages/contracts";
 import { io, type Socket } from "socket.io-client";
-import type { ServerMessage } from "./types";
+import type { JoinFailure, ServerMessage } from "./types";
 
 const RESPONSE_TIMEOUT = 5_000;
+const REJOIN_DELAY = 250;
 
 type TransportOptions = {
   boardId: BoardId;
   onMessage: (message: ServerMessage) => void;
   onReconnect: () => void;
-  onJoinRejected: () => void;
+  onJoinRejected: (reason: JoinFailure) => void;
 };
+
+function confirmsPatch(patch: BoardPatch, data: BoardSnapshot): boolean {
+  const submitted = new Map(
+    patch.changes.map(({ element, baseRevision }) => [element.id, baseRevision]),
+  );
+  const fileIds = Object.keys(patch.files);
+  return (
+    data.elements.length === submitted.size &&
+    data.elements.every(({ element, revision }) => {
+      const base = submitted.get(element.id);
+      // Неизменившийся элемент сохраняет базовую ревизию.
+      return base !== undefined && (base === null || revision >= base);
+    }) &&
+    Object.keys(data.files).length === fileIds.length &&
+    Object.entries(patch.files).every(([id, sent]) => {
+      const file = data.files[id];
+      return file?.mimeType === sent.mimeType && file.dataURL === sent.dataURL;
+    })
+  );
+}
 
 export function createTransport(options: TransportOptions) {
   const socket: Socket<BoardSyncServerEvents, BoardSyncClientEvents> = io({
@@ -28,10 +53,8 @@ export function createTransport(options: TransportOptions) {
   });
   let connection = 0;
   let joined = false;
-
-  function reconnect() {
-    socket.disconnect().connect();
-  }
+  let rejoinDelay = REJOIN_DELAY;
+  let rejoinTimer: ReturnType<typeof setTimeout> | undefined;
 
   function clearPendingTransport() {
     connection++;
@@ -44,6 +67,16 @@ export function createTransport(options: TransportOptions) {
   function handleConnectionLoss() {
     clearPendingTransport();
     options.onReconnect();
+  }
+
+  function reconnect() {
+    handleConnectionLoss();
+    socket.disconnect();
+    rejoinTimer = setTimeout(() => {
+      rejoinTimer = undefined;
+      socket.connect();
+    }, rejoinDelay);
+    rejoinDelay = Math.min(rejoinDelay * 2, RESPONSE_TIMEOUT);
   }
 
   function isCurrentConnection(attempt: number) {
@@ -59,40 +92,72 @@ export function createTransport(options: TransportOptions) {
     const { boardId } = options;
     socket.timeout(RESPONSE_TIMEOUT).emit("board.join", { boardId }, (error, ack) => {
       if (!isCurrentConnection(attempt)) return;
-      if (error) {
+      const parsed = error ? undefined : BoardJoinAckSchema.safeParse(ack);
+      if (!parsed?.success || (parsed.data.ok && parsed.data.boardId !== boardId)) {
         reconnect();
         return;
       }
-      if (!ack?.ok || ack.boardId !== boardId) {
+      if (!parsed.data.ok) {
+        if (parsed.data.reason === "internal" || parsed.data.reason === "busy") {
+          reconnect();
+          return;
+        }
+        clearPendingTransport();
         socket.disconnect();
-        options.onJoinRejected();
+        options.onJoinRejected(parsed.data.reason);
         return;
       }
 
-      options.onMessage({ event: "snapshot", data: ack.snapshot });
-      joined = isCurrentConnection(attempt);
+      joined = true;
+      rejoinDelay = REJOIN_DELAY;
+      options.onMessage({ event: "snapshot", data: parsed.data.snapshot });
     });
   });
   socket.on("connect_error", handleConnectionLoss);
-  socket.on("disconnect", handleConnectionLoss);
+  socket.on("disconnect", (reason) => {
+    if (reason === "io server disconnect") reconnect();
+    else if (reason !== "io client disconnect") handleConnectionLoss();
+  });
   socket.on("patch", (data) => {
-    if (isOpen()) options.onMessage({ event: "patch", data });
+    if (!isOpen()) return;
+    const parsed = BoardPatchBroadcastSchema.safeParse(data);
+    if (parsed.success) options.onMessage({ event: "patch", data: parsed.data });
+    else reconnect();
   });
 
-  function send(patch: BoardPatch): void {
-    if (!isOpen()) return;
+  function send(patch: BoardPatch): boolean {
+    if (!isOpen()) return false;
 
     const attempt = connection;
     socket.timeout(RESPONSE_TIMEOUT).emit("patch", patch, (error, ack) => {
       if (!isCurrentConnection(attempt)) return;
-      if (error) {
+      const parsed = error ? undefined : BoardPatchAckSchema.safeParse(ack);
+      if (!parsed?.success) {
         reconnect();
         return;
       }
 
-      if (ack.ok) options.onMessage({ event: "patch", data: ack.data, own: true });
-      else options.onMessage({ event: "conflict", data: { elements: ack.elements } });
+      const result = parsed.data;
+      if (result.ok) {
+        if (confirmsPatch(patch, result.data)) {
+          options.onMessage({ event: "patch", data: result.data, own: true });
+        } else reconnect();
+      } else if (result.reason === "conflict") {
+        options.onMessage({ event: "conflict", data: { elements: result.elements } });
+      } else if (result.reason === "internal" || result.reason === "not-joined") {
+        reconnect();
+      } else if (result.reason === "file-conflict") {
+        options.onMessage({
+          event: "rejected",
+          reason: result.reason,
+          patch,
+          canonicalFiles: result.files,
+        });
+      } else {
+        options.onMessage({ event: "rejected", reason: result.reason, patch });
+      }
     });
+    return true;
   }
 
   return {
@@ -100,6 +165,7 @@ export function createTransport(options: TransportOptions) {
     isOpen,
     send,
     dispose() {
+      clearTimeout(rejoinTimer);
       clearPendingTransport();
       socket.removeAllListeners();
       socket.disconnect();

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { setTimeout as delay } from "node:timers/promises";
-import { verifyBoardSync } from "../apps/web/scripts/smoke-board-sync.mjs";
+import { verifyBoardSync } from "./container-smoke/smoke-board-sync.mjs";
 
 const { SMOKE_WEB_PORT = "13000", POSTGRES_USER, POSTGRES_DB } = process.env;
 const webUrl = `http://127.0.0.1:${SMOKE_WEB_PORT}`;

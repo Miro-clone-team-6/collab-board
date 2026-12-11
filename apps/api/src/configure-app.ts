@@ -1,19 +1,19 @@
 import type { INestApplication } from "@nestjs/common";
 import type { ConfigType } from "@nestjs/config";
-import { IoAdapter } from "@nestjs/platform-socket.io";
 import { DocumentBuilder, SwaggerModule } from "@nestjs/swagger";
 import cookieParser from "cookie-parser";
 import type { Application } from "express";
 import helmet from "helmet";
 import { cleanupOpenApiDoc } from "nestjs-zod";
 import { httpConfig } from "./config/http.config.js";
+import { OriginIoAdapter } from "./origin-io.adapter.js";
 
 export function configureApp(app: INestApplication): void {
   const { isProduction, allowedOrigins, trustProxy } = app.get<ConfigType<typeof httpConfig>>(
     httpConfig.KEY,
   );
 
-  app.useWebSocketAdapter(new IoAdapter(app));
+  app.useWebSocketAdapter(new OriginIoAdapter(app, allowedOrigins));
   app.setGlobalPrefix("api/v1");
 
   // Без этого за балансировщиком req.ip — адрес прокси, и предел запросов

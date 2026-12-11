@@ -17,21 +17,45 @@ export async function verifyBoardSync(webUrl) {
     timeout,
   };
   const sender = io(webUrl, socketOptions);
-  const peer = io(webUrl, socketOptions);
+  const peer = io(webUrl, { ...socketOptions, extraHeaders: { Origin: new URL(webUrl).origin } });
+  const untrusted = io(webUrl, {
+    ...socketOptions,
+    extraHeaders: { Origin: "https://untrusted.example" },
+  });
 
-  async function join(socket) {
-    await new Promise((resolve, reject) => {
+  function connect(socket) {
+    return new Promise((resolve, reject) => {
       socket.once("connect", resolve);
       socket.once("connect_error", reject);
       socket.connect();
     });
+  }
+
+  async function join(socket) {
+    await connect(socket);
     const ack = await socket.timeout(timeout).emitWithAck("board.join", { boardId });
     assert.deepEqual(ack, { ok: true, boardId, snapshot: { elements: [], files: {} } });
   }
 
   try {
-    await Promise.all([join(sender), join(peer)]);
-    const element = { id: "smoke-element", isDeleted: false };
+    await Promise.all([
+      join(sender),
+      join(peer),
+      assert.rejects(connect(untrusted), "The proxy accepted an untrusted WebSocket Origin"),
+    ]);
+    const element = {
+      id: "smoke-element",
+      isDeleted: false,
+      type: "rectangle",
+      x: 0,
+      y: 0,
+      width: 20,
+      height: 20,
+      angle: 0,
+      groupIds: [],
+      version: 1,
+      versionNonce: 0,
+    };
     const expected = { elements: [{ element, revision: 1 }], files: {} };
     const broadcast = once(peer, "patch", { signal: AbortSignal.timeout(timeout) });
     const [ack, [peerPatch]] = await Promise.all([
@@ -46,5 +70,6 @@ export async function verifyBoardSync(webUrl) {
   } finally {
     sender.disconnect();
     peer.disconnect();
+    untrusted.disconnect();
   }
 }

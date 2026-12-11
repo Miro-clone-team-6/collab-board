@@ -95,7 +95,7 @@ jobs:
       - name: Install Socket.IO client for smoke test
         run: |
           npm install --global "$(node -p 'require("./package.json").packageManager')"
-          pnpm --filter web... install --prod --frozen-lockfile --ignore-scripts
+          pnpm --filter container-smoke install --prod --frozen-lockfile --ignore-scripts
 
       - name: Build container images
         run: docker compose build

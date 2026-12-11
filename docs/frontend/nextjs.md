@@ -53,7 +53,9 @@ origin страницы. Публичный путь без конечного �
 
 Для внешнего HTTPS развертывание должно направлять HTTP и WebSocket Upgrade
 на порт web через TLS-прокси. Редактор на HTTPS-странице автоматически использует
-`wss://` с тем же хостом и портом. Базовый Compose обслуживает HTTP на loopback.
+`wss://` с тем же хостом и портом. Добавьте публичный origin HTTPS-страницы в `ALLOWED_ORIGINS` API. Базовый Compose
+публикует HTTP на loopback. Для локального запуска список origins берётся из корневого
+`.env`, созданного по `.env.example`.
 
 Пакеты монорепозитория web берёт из исходников: Next компилирует их по списку
 `transpilePackages` в `next.config.ts`. Новый пакет, который импортирует web,
@@ -67,7 +69,7 @@ origin страницы. Публичный путь без конечного �
 | --- | --- |
 | `app/` | Роуты Next: `layout.tsx`, `page.tsx`, `boards/page.tsx` |
 | `src/` | Слои FSD |
-| `next.config.ts` | Прокси `/api/*`, `transpilePackages`, `typedRoutes` |
+| `next.config.ts` | Прокси `/api/*` и `/board-sync`, `transpilePackages`, `typedRoutes` |
 | `tsconfig.json` | Алиас `@/*` → `src/*` |
 | `postcss.config.mjs` | Реэкспорт PostCSS-конфига из `@packages/ui` |
 | `steiger.config.ts` | Правила FSD для `pnpm lint:fsd` |

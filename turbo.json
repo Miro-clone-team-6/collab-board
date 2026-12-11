@@ -46,11 +46,18 @@
     },
     "@packages/contracts#test": {
       "dependsOn": ["build"],
-      "cache": false
+      "cache": false,
+      "outputs": []
     },
     "api#test": {
+      "dependsOn": ["build"],
+      "cache": false,
+      "outputs": []
+    },
+    "web#test": {
       "dependsOn": ["@packages/contracts#build"],
-      "cache": false
+      "cache": false,
+      "outputs": []
     },
     "generate": {
       "cache": false

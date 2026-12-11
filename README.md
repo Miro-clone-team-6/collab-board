@@ -50,6 +50,7 @@ pnpm dev           # сборка зависимых пакетов, web :3000, 
 ## Запуск всего стека в Docker
 
 Создайте корневой `.env` из `.env.example` и заполните `JWT_ACCESS_SECRET`, как при локальном запуске.
+Пример задаёт `ALLOWED_ORIGINS` для локального web. В production укажите публичный HTTPS-origin.
 
 ```bash
 docker compose up --build -d --wait
