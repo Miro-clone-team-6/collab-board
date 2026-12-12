@@ -1,4 +1,4 @@
-import { Button, Checkbox } from "@packages/ui/components";
+import { Button, Checkbox, Typography } from "@packages/ui/components";
 import { cn } from "cn";
 import { ListChecks } from "lucide-react";
 import {
@@ -28,9 +28,9 @@ export function NotificationMatrix({ preferences, onChange }: NotificationMatrix
             <ListChecks aria-hidden="true" className="size-4" />
           </span>
           <div>
-            <h2 id="notification-matrix-heading" className="text-xl font-semibold">
+            <Typography as="h2" variant="section" id="notification-matrix-heading">
               Notification Matrix
-            </h2>
+            </Typography>
             <p className="text-xs text-muted-foreground">
               Fine-tune individual events delivered per channel
             </p>

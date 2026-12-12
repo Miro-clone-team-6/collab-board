@@ -6,6 +6,7 @@ import {
   PasswordInput,
   SettingsCard,
   SettingsCardFooter,
+  Typography,
 } from "@packages/ui/components";
 import { KeyRound, Lock, RotateCcw, SquareCheck } from "lucide-react";
 
@@ -29,7 +30,9 @@ export function PasswordForm({
   return (
     <section className="flex flex-col gap-3 border-t pt-8">
       <div>
-        <h2 className="text-base font-semibold">Смена пароля</h2>
+        <Typography as="h2" variant="section-strong">
+          Смена пароля
+        </Typography>
         <p className="mt-1 text-sm text-muted-foreground">
           Проверка только в браузере. В базу пароль не пишется.
         </p>

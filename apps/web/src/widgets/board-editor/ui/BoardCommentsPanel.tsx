@@ -1,4 +1,4 @@
-import { Button } from "@packages/ui/components";
+import { Button, Typography } from "@packages/ui/components";
 import { cn } from "cn";
 import { MessageSquare, X } from "lucide-react";
 import type { KeyboardEventHandler, Ref } from "react";
@@ -27,9 +27,9 @@ export function BoardCommentsPanel({
     >
       <div className="grid gap-2 px-4 pt-4 pb-2">
         <div className="flex items-center justify-between gap-2">
-          <h2 id="board-comments-title" className="font-semibold">
+          <Typography as="h2" variant="panel" id="board-comments-title">
             Комментарии
-          </h2>
+          </Typography>
           <Button
             ref={closeButton}
             variant="ghost"

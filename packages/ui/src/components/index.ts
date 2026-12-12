@@ -31,3 +31,5 @@ export {
 export { Skeleton } from "./skeleton/Skeleton";
 export { Switch } from "./switch/Switch";
 export { Textarea } from "./textarea/Textarea";
+export type { TypographyProps, TypographyVariant } from "./typography/Typography";
+export { Typography } from "./typography/Typography";

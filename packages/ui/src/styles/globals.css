@@ -4,6 +4,8 @@
  * а PostCSS-конфиг берёт из `@packages/ui/postcss.config`.
  */
 @import "tailwindcss";
+@import "@fontsource-variable/inter/wght.css";
+@import "@fontsource-variable/plus-jakarta-sans/wght.css";
 
 /*
  * Классы компонентов UI-кита. Tailwind 4 сам ищет классы только в проекте, где идёт сборка,
@@ -111,6 +113,35 @@
   --radius-sm: calc(var(--radius) - 4px);
   --radius-md: calc(var(--radius) - 2px);
   --radius-lg: var(--radius);
+}
+
+/* Метрики типографики общие для светлой и тёмной тем. */
+@theme {
+  --font-ui-heading: "Plus Jakarta Sans Variable", var(--font-ui-body);
+  --font-ui-body: "Inter Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: var(--font-ui-body);
+
+  --text-ui-page-large: 2rem;
+  --text-ui-page-large--line-height: 1.2;
+  --text-ui-page-large--letter-spacing: -0.025em;
+  --text-ui-page: 1.5rem;
+  --text-ui-page--line-height: 1.25;
+  --text-ui-page--letter-spacing: -0.025em;
+  --text-ui-section: 1.25rem;
+  --text-ui-section--line-height: 1.3;
+  --text-ui-section--letter-spacing: 0em;
+  --text-ui-panel: 1rem;
+  --text-ui-panel--line-height: 1.5;
+  --text-ui-panel--letter-spacing: 0em;
+  --text-ui-card: 0.9375rem;
+  --text-ui-card--line-height: 1.5;
+  --text-ui-card--letter-spacing: -0.025em;
+  --text-ui-body: 0.875rem;
+  --text-ui-body--line-height: 1.5;
+  --text-ui-body--letter-spacing: 0em;
+  --text-ui-caption: 0.75rem;
+  --text-ui-caption--line-height: 1.4;
+  --text-ui-caption--letter-spacing: 0em;
 }
 
 /* Палитра стикеров не зависит от темы. */

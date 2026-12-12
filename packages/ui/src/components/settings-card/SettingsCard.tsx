@@ -1,5 +1,6 @@
 import { cn } from "cn";
 import type { ComponentProps, ReactNode } from "react";
+import { Typography } from "../typography/Typography";
 
 function SettingsCard({
   className,
@@ -24,11 +25,13 @@ function SettingsCard({
 
 function SettingsCardHeader({
   title,
+  titleVariant = "panel",
   description,
   children,
   className,
 }: {
   title: ReactNode;
+  titleVariant?: "panel" | "section-strong";
   description?: ReactNode;
   children?: ReactNode;
   className?: string;
@@ -39,7 +42,9 @@ function SettingsCardHeader({
       className={cn("flex items-start justify-between gap-4", className)}
     >
       <div className="flex min-w-0 flex-col gap-1">
-        <h2 className="text-base font-semibold">{title}</h2>
+        <Typography as="h2" variant={titleVariant}>
+          {title}
+        </Typography>
         {description ? <p className="text-sm text-muted-foreground">{description}</p> : null}
       </div>
       {children}

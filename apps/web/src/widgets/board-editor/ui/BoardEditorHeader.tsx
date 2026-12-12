@@ -7,6 +7,7 @@ import {
   PopoverDescription,
   PopoverTrigger,
   Separator,
+  Typography,
 } from "@packages/ui/components";
 import { cn } from "cn";
 import { ChevronDown, MessageSquare, RotateCw, Share2, Workflow } from "lucide-react";
@@ -121,10 +122,10 @@ export function BoardEditorHeader({
         <span className="hidden text-lg lg:inline">CollabBoard</span>
       </Link>
       <Separator orientation="vertical" className="hidden h-5 self-center sm:block" />
-      <h1 className="min-w-0 text-sm font-semibold sm:text-base">
+      <Typography as="h1" variant="toolbar" className="min-w-0">
         <span className="sr-only min-[375px]:hidden">Доска</span>
         <span className="hidden truncate px-2 py-1.5 min-[375px]:block">Доска</span>
-      </h1>
+      </Typography>
       <NavbarActions className="min-w-0 shrink gap-0.5 sm:gap-2 lg:gap-4">
         <output className={hasDetails ? "sr-only" : statusClassName}>
           <span className="sr-only">{label}</span>
