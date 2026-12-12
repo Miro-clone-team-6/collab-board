@@ -6,14 +6,15 @@
 ## Границы
 
 ```text
-Браузер → Next.js /api/* → NestJS /api/v1/* → PostgreSQL
-                              ↑
-                     packages/contracts
+Браузер → Next.js ── HTTP /api/* ─────────────────→ NestJS /api/v1/* → PostgreSQL
+                 └── WebSocket Upgrade /board-sync → NestJS /board-sync/ → BoardsModule
 ```
 
-- Web обращается к API только по HTTP через прокси Next. К БД и коду API доступа нет.
-- Общий код приложений — только через `packages/*`: схемы запросов и ответов лежат
-  в `packages/contracts`. Пакеты не импортируют код из `apps/`.
+- Браузер использует origin Next.js для REST и Socket.IO. В Compose Next.js проксирует
+  оба маршрута через внутреннюю сеть, а на хосте опубликован порт web.
+  Доступ к PostgreSQL есть только у API.
+- Общий код приложений находится в `packages/*`. Пакет `packages/contracts`
+  содержит HTTP-схемы и контракты синхронизации досок. Пакеты не импортируют код из `apps/`.
 
 ## Зависимости
 

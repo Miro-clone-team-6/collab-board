@@ -1,12 +1,6 @@
 "use client";
 
-import {
-  Button,
-  Field,
-  PasswordInput,
-  SettingsCard,
-  SettingsCardFooter,
-} from "@packages/ui/components";
+import { Button, Card, Field, PasswordInput, Typography } from "@packages/ui/components";
 import { KeyRound, Lock, RotateCcw, SquareCheck } from "lucide-react";
 
 import type { PasswordDraft } from "../model/draft";
@@ -29,7 +23,9 @@ export function PasswordForm({
   return (
     <section className="flex flex-col gap-3 border-t pt-8">
       <div>
-        <h2 className="text-base font-semibold">Смена пароля</h2>
+        <Typography as="h2" variant="h3">
+          Смена пароля
+        </Typography>
         <p className="mt-1 text-sm text-muted-foreground">
           Проверка только в браузере. В базу пароль не пишется.
         </p>
@@ -40,7 +36,7 @@ export function PasswordForm({
           onSubmit();
         }}
       >
-        <SettingsCard>
+        <Card className="gap-5 p-5 shadow-none">
           <Field label="Текущий пароль" htmlFor="current-password">
             <PasswordInput
               id="current-password"
@@ -84,7 +80,7 @@ export function PasswordForm({
               />
             </Field>
           </div>
-          <SettingsCardFooter className="flex-col items-stretch @md:flex-row @md:items-center">
+          <div className="flex flex-col items-stretch gap-3 @md:flex-row @md:items-center">
             <p className={error ? "text-xs text-destructive" : "text-xs text-muted-foreground"}>
               {error ?? "Не меньше 8 символов, одна цифра и один символ."}
             </p>
@@ -92,9 +88,9 @@ export function PasswordForm({
               <RotateCcw aria-hidden="true" />
               Обновить пароль
             </Button>
-          </SettingsCardFooter>
+          </div>
           {message ? <p className="text-sm text-muted-foreground">{message}</p> : null}
-        </SettingsCard>
+        </Card>
       </form>
     </section>
   );

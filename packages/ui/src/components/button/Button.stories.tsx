@@ -44,12 +44,21 @@ export const Variants: Story = {
         <Button loading>Creating...</Button>
       </div>
       <div className="flex flex-wrap gap-2">
-        <Button variant="outline">Cancel</Button>
-        <Button variant="outline" disabled>
+        <Button variant="secondary">Cancel</Button>
+        <Button variant="secondary" disabled>
           Cancel
         </Button>
-        <Button variant="outline" loading>
+        <Button variant="secondary" loading>
           Cancelling...
+        </Button>
+      </div>
+      <div className="flex flex-wrap gap-2">
+        <Button variant="outline">Outline</Button>
+        <Button variant="outline" disabled>
+          Outline
+        </Button>
+        <Button variant="outline" loading>
+          Loading...
         </Button>
       </div>
       <div className="flex flex-wrap gap-2">

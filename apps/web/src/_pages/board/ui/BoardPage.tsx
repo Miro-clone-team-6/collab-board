@@ -1,14 +1,34 @@
+import { BoardIdSchema } from "@packages/contracts";
+import { buttonVariants, Navbar, Typography } from "@packages/ui/components";
+import Link from "next/link";
 import { BoardEditor } from "@/widgets/board-editor";
 
-export function BoardPage() {
+export async function BoardPage({ searchParams }: PageProps<"/board">) {
+  const { boardId = "default" } = await searchParams;
+  const parsedBoardId = BoardIdSchema.safeParse(boardId);
+
+  if (parsedBoardId.success) {
+    return <BoardEditor boardId={parsedBoardId.data} />;
+  }
+
   return (
-    <main className="flex h-dvh flex-col overflow-hidden bg-background text-foreground">
-      <header className="shrink-0 border-b border-border px-4 py-2">
-        <h1 className="font-semibold">Доска</h1>
-      </header>
-      <div className="relative min-h-0 flex-1">
-        <BoardEditor />
-      </div>
-    </main>
+    <div className="flex h-dvh flex-col bg-background text-foreground">
+      <Navbar className="h-16 justify-between bg-card sm:px-6">
+        <Typography as="h1" variant="body-medium">
+          Доска
+        </Typography>
+        <Link href="/" className={buttonVariants({ variant: "ghost" })}>
+          На главную
+        </Link>
+      </Navbar>
+      <main className="flex flex-col gap-1 p-4 sm:px-6">
+        <Typography as="h2" variant="h3">
+          Некорректная ссылка на доску
+        </Typography>
+        <Typography variant="body" className="text-muted-foreground">
+          Проверьте ссылку или вернитесь на главную страницу
+        </Typography>
+      </main>
+    </div>
   );
 }

@@ -3,12 +3,11 @@
 import {
   Badge,
   Button,
-  SettingsCard,
-  SettingsCardFooter,
-  SettingsCardHeader,
-  SettingsNav,
-  SettingsNavItem,
-  SidebarPromo,
+  Card,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+  Typography,
 } from "@packages/ui/components";
 import {
   Bell,
@@ -22,7 +21,8 @@ import {
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { getCurrentUser } from "@/entities/user";
-
+import { PromoCard } from "@/shared/ui/promo-card/PromoCard";
+import { SettingsNav, SettingsNavItem } from "@/shared/ui/settings-nav/SettingsNav";
 import {
   createProfileDraft,
   emptyPassword,
@@ -137,7 +137,9 @@ export function ProfileSettings() {
           <ChevronRight className="size-3" />
           Профиль
         </p>
-        <h1 className="mt-2 text-3xl font-extrabold tracking-tight">Настройки</h1>
+        <Typography as="h1" variant="h1" className="mt-2">
+          Настройки
+        </Typography>
         <p className="mt-1 max-w-2xl text-sm text-muted-foreground">
           Профиль, имя на доске и данные для входа.
         </p>
@@ -145,10 +147,7 @@ export function ProfileSettings() {
 
       <div className="flex flex-col gap-8 @2xl:flex-row @2xl:items-start">
         <div className="flex flex-col gap-4 @2xl:w-52 @2xl:shrink-0">
-          <SettingsNav
-            aria-label="Разделы настроек"
-            className="grid @sm:grid-cols-2 @2xl:flex lg:w-full"
-          >
+          <SettingsNav className="grid @sm:grid-cols-2 @2xl:flex lg:w-full">
             {sections.map((item) => {
               const Icon = item.icon;
 
@@ -170,7 +169,7 @@ export function ProfileSettings() {
               );
             })}
           </SettingsNav>
-          <SidebarPromo>
+          <PromoCard>
             <p className="flex items-center gap-1.5 font-medium">
               <Sparkles className="size-4 text-generation" />
               Совместная работа
@@ -178,7 +177,7 @@ export function ProfileSettings() {
             <p className="mt-1 text-xs text-muted-foreground">
               Курсоры и присутствие на доске появятся вместе с совместным редактированием.
             </p>
-          </SidebarPromo>
+          </PromoCard>
         </div>
 
         <div className="flex min-w-0 flex-1 flex-col gap-8">
@@ -208,12 +207,14 @@ export function ProfileSettings() {
               <DeleteAccount />
             </>
           ) : (
-            <SettingsCard>
-              <SettingsCardHeader
-                title={sections.find((item) => item.id === section)?.label ?? ""}
-                description={sectionCopy[section]}
-              />
-            </SettingsCard>
+            <Card className="shadow-none">
+              <CardHeader>
+                <CardTitle as="h2">
+                  {sections.find((item) => item.id === section)?.label ?? ""}
+                </CardTitle>
+                <CardDescription>{sectionCopy[section]}</CardDescription>
+              </CardHeader>
+            </Card>
           )}
         </div>
       </div>
@@ -228,17 +229,25 @@ function DeleteAccount() {
         <TriangleAlert className="size-3.5" />
         Необратимое действие
       </p>
-      <SettingsCard tone="danger" className="@md:flex-row @md:items-center @md:justify-between">
-        <SettingsCardHeader
-          title={<span className="text-destructive">Удалить аккаунт</span>}
-          description="Профиль, доски и доступ участников будут удалены. Сейчас это только макет: кнопка выключена, пока нет API."
-        />
-        <SettingsCardFooter className="shrink-0 justify-end">
+      <Card
+        tone="danger"
+        className="gap-5 p-5 shadow-none @md:flex-row @md:items-center @md:justify-between"
+      >
+        <div className="flex min-w-0 flex-col gap-1">
+          <CardTitle as="h2" className="text-destructive">
+            Удалить аккаунт
+          </CardTitle>
+          <CardDescription>
+            Профиль, доски и доступ участников будут удалены. Сейчас это только макет: кнопка
+            выключена, пока нет API.
+          </CardDescription>
+        </div>
+        <div className="flex shrink-0 items-center justify-end gap-3">
           <Button type="button" variant="destructive" disabled>
             Удалить аккаунт
           </Button>
-        </SettingsCardFooter>
-      </SettingsCard>
+        </div>
+      </Card>
     </section>
   );
 }

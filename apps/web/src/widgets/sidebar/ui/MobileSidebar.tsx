@@ -38,7 +38,7 @@ export function MobileSidebar() {
           if (event.target instanceof Element && event.target.closest("a")) setOpen(false);
         }}
       >
-        <SidebarPanel />
+        <SidebarPanel className="border-r-0" />
       </DrawerContent>
     </Drawer>
   );

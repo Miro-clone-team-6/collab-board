@@ -4,7 +4,8 @@ export function sameElement(left: ExcalidrawElement, right?: ExcalidrawElement):
     left.id === right?.id &&
     left.version === right.version &&
     left.versionNonce === right.versionNonce &&
-    left.isDeleted === right.isDeleted
+    left.isDeleted === right.isDeleted &&
+    (left.type !== "image" || (right.type === "image" && left.fileId === right.fileId))
   );
 }
 

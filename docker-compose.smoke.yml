@@ -1,4 +1,7 @@
 services:
+  api:
+    environment:
+      ALLOWED_ORIGINS: http://127.0.0.1:${SMOKE_WEB_PORT:-13000}
   web:
     ports: !override
       - "127.0.0.1:${SMOKE_WEB_PORT:-13000}:3000"

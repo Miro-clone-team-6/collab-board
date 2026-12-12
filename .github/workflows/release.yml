@@ -42,7 +42,7 @@ jobs:
           context: .
           file: apps/web/Dockerfile
           target: web
-          # Next.js использует этот адрес для проксирования запросов /api/*.
+          # Next.js использует этот адрес для проксирования /api/* и /board-sync.
           build-args: API_INTERNAL_URL=http://api:3001
           push: true
           tags: ${{ env.IMAGE_PREFIX }}-web:${{ env.VERSION }}

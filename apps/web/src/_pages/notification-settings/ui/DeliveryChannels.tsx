@@ -1,4 +1,4 @@
-import { Badge, Button, Switch } from "@packages/ui/components";
+import { Badge, Button, Switch, Typography } from "@packages/ui/components";
 import { LockKeyhole, SlidersHorizontal, Unplug } from "lucide-react";
 import { DELIVERY_CHANNELS, TELEGRAM_PREVIEW } from "../model/constants/delivery-channels";
 import type { DeliveryChannelsProps } from "../model/types/notification-preferences";
@@ -11,15 +11,17 @@ export function DeliveryChannels({ emailEnabled, onEmailEnabledChange }: Deliver
       className="rounded-xl bg-card p-4 shadow-sm sm:p-6"
     >
       <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
-        <h2
+        <Typography
+          as="h2"
+          variant="h3"
           id="delivery-channels-heading"
-          className="flex items-center gap-2 text-xl font-semibold"
+          className="flex items-center gap-2"
         >
           <span className="flex size-7 items-center justify-center rounded-lg bg-accent text-primary">
             <SlidersHorizontal aria-hidden="true" className="size-4" />
           </span>
           Delivery Channels
-        </h2>
+        </Typography>
         <span className="text-xs text-muted-foreground">
           {DELIVERY_CHANNELS.length} Channels Configured
         </span>

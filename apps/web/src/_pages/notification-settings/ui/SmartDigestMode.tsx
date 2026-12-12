@@ -1,4 +1,4 @@
-import { Switch } from "@packages/ui/components";
+import { Switch, Typography } from "@packages/ui/components";
 import { Brain } from "lucide-react";
 import type { SmartDigestModeProps } from "../model/types/notification-preferences";
 
@@ -12,11 +12,11 @@ export function SmartDigestMode({ checked, onCheckedChange }: SmartDigestModePro
         <Brain aria-hidden="true" className="size-5" />
       </span>
       <div className="min-w-0 flex-1">
-        <h2 className="text-sm font-semibold">
+        <Typography as="h2" variant="body-medium">
           <label id="smart-digest-label" htmlFor="smart-digest">
             Smart Digest Mode
           </label>
-        </h2>
+        </Typography>
         <p id="smart-digest-description" className="text-xs leading-5 text-muted-foreground">
           CollabBoard AI bundles rapid-fire notifications within 10-minute bursts into a single
           readable summary

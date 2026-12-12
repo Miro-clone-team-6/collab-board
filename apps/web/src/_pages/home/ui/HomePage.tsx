@@ -1,5 +1,6 @@
 "use client";
 
+import { buttonVariants, Typography } from "@packages/ui/components";
 import { useQuery } from "@tanstack/react-query";
 import Link from "next/link";
 import { getBoards } from "@/entities/board";
@@ -23,11 +24,20 @@ export function HomePage() {
       <div className="flex min-w-0 flex-1 flex-col">
         <Navbar menu={<MobileSidebar />} />
         <main className="mx-auto flex w-full max-w-5xl flex-1 flex-col gap-8 p-4 sm:p-6">
-          <h1 className="text-3xl font-extrabold tracking-tight">Привет, {user.name}</h1>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <Typography as="h1" variant="h1">
+              Привет, {user.name}
+            </Typography>
+            <Link href="/board" className={buttonVariants()}>
+              Открыть редактор
+            </Link>
+          </div>
 
           <section className="flex flex-col gap-3">
             <div className="flex items-center justify-between">
-              <h2 className="text-lg font-semibold">Недавние доски</h2>
+              <Typography as="h2" variant="h2">
+                Недавние доски
+              </Typography>
               <Link href="/boards" className="text-sm underline">
                 Все доски
               </Link>
