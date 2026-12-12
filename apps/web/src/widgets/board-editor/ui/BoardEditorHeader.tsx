@@ -1,8 +1,17 @@
-import { Button, Navbar, NavbarActions, Separator } from "@packages/ui/components";
+import {
+  Button,
+  Navbar,
+  NavbarActions,
+  Popover,
+  PopoverContent,
+  PopoverDescription,
+  PopoverTrigger,
+  Separator,
+} from "@packages/ui/components";
 import { cn } from "cn";
 import { ChevronDown, MessageSquare, RotateCw, Share2, Workflow } from "lucide-react";
 import Link from "next/link";
-import type { Ref } from "react";
+import type { KeyboardEventHandler, Ref } from "react";
 import { ThemeToggle } from "@/features/toggle-theme";
 import type { BoardConnectionStatus } from "../model/types";
 
@@ -59,7 +68,7 @@ const connectionIndicator: Record<
   interrupted: {
     label: "Неподтверждённая правка осталась локальной",
     shortLabel: "Правка локально",
-    color: "bg-muted-foreground",
+    color: "bg-warning",
     hasDetails: true,
     retry: "Повторить отправку",
   },
@@ -76,6 +85,7 @@ type BoardEditorHeaderProps = {
   onRetry: () => void;
   commentsOpen: boolean;
   commentsTrigger: Ref<HTMLButtonElement>;
+  onCommentsKeyDown: KeyboardEventHandler<HTMLButtonElement>;
   onToggleComments: () => void;
 };
 
@@ -84,12 +94,13 @@ export function BoardEditorHeader({
   onRetry,
   commentsOpen,
   commentsTrigger,
+  onCommentsKeyDown,
   onToggleComments,
 }: BoardEditorHeaderProps) {
   const { label, shortLabel, color, hasDetails, retry } = connectionIndicator[connection];
   const statusText = (
     <>
-      <span aria-hidden="true" className={`size-2 shrink-0 rounded-full ${color}`} />
+      <span aria-hidden="true" className={cn("size-2 shrink-0 rounded-full", color)} />
       <span className="truncate sm:hidden">{shortLabel}</span>
       <span className="hidden truncate sm:inline">{label}</span>
     </>
@@ -102,7 +113,7 @@ export function BoardEditorHeader({
       <Link
         href="/"
         aria-label="CollabBoard — на главную"
-        className="flex shrink-0 items-center gap-2 rounded-lg font-semibold focus-visible:outline-2 focus-visible:outline-ring"
+        className="flex shrink-0 items-center gap-2 rounded-lg font-semibold outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
       >
         <span className="flex size-9 items-center justify-center rounded-lg bg-primary text-primary-foreground">
           <Workflow aria-hidden="true" className="size-4" />
@@ -110,8 +121,9 @@ export function BoardEditorHeader({
         <span className="hidden text-lg lg:inline">CollabBoard</span>
       </Link>
       <Separator orientation="vertical" className="hidden h-5 self-center sm:block" />
-      <h1 className="sr-only truncate rounded-lg bg-accent px-2 py-1.5 text-sm font-semibold text-accent-foreground min-[375px]:not-sr-only sm:text-base">
-        Доска
+      <h1 className="min-w-0 text-sm font-semibold sm:text-base">
+        <span className="sr-only min-[375px]:hidden">Доска</span>
+        <span className="hidden truncate px-2 py-1.5 min-[375px]:block">Доска</span>
       </h1>
       <NavbarActions className="min-w-0 shrink gap-0.5 sm:gap-2 lg:gap-4">
         <output className={hasDetails ? "sr-only" : statusClassName}>
@@ -123,18 +135,19 @@ export function BoardEditorHeader({
           )}
         </output>
         {hasDetails && (
-          <details key={connection} className="min-w-0">
-            <summary
+          <Popover key={connection}>
+            <PopoverTrigger
+              render={<Button variant="ghost" />}
               aria-label={`Статус синхронизации: ${label}`}
-              className={`${statusClassName} cursor-pointer list-none focus-visible:outline-2 focus-visible:outline-ring [&::-webkit-details-marker]:hidden`}
+              className={cn(statusClassName, "h-auto shrink font-normal")}
             >
               {statusText}
               <ChevronDown aria-hidden="true" className="size-3 shrink-0" />
-            </summary>
-            <p className="absolute inset-x-3 top-full mt-2 rounded-lg border border-border bg-popover p-3 text-sm text-popover-foreground shadow-md sm:right-6 sm:left-auto sm:w-72">
-              {label}
-            </p>
-          </details>
+            </PopoverTrigger>
+            <PopoverContent aria-label="Статус синхронизации">
+              <PopoverDescription>{label}</PopoverDescription>
+            </PopoverContent>
+          </Popover>
         )}
         {retry && (
           <Button variant="outline" size="icon" aria-label={retry} title={retry} onClick={onRetry}>
@@ -142,16 +155,16 @@ export function BoardEditorHeader({
           </Button>
         )}
         <Button
-          size="sm"
+          size="icon"
           disabled
           aria-label="Поделиться"
-          className={cn(
-            "size-8 px-0 disabled:opacity-70 sm:h-9 sm:w-auto sm:gap-1.5 sm:px-4",
-            retry && "hidden sm:inline-flex",
-          )}
+          className={cn("sm:hidden", retry && "hidden")}
         >
           <Share2 aria-hidden="true" />
-          <span className="hidden sm:inline">Поделиться</span>
+        </Button>
+        <Button size="sm" disabled className="hidden sm:inline-flex">
+          <Share2 aria-hidden="true" />
+          Поделиться
         </Button>
         <Button
           ref={commentsTrigger}
@@ -161,6 +174,7 @@ export function BoardEditorHeader({
           aria-expanded={commentsOpen}
           aria-controls="board-comments"
           onClick={onToggleComments}
+          onKeyDown={onCommentsKeyDown}
         >
           <MessageSquare aria-hidden="true" />
         </Button>

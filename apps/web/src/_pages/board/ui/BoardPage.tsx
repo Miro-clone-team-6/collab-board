@@ -1,4 +1,6 @@
 import { BoardIdSchema } from "@packages/contracts";
+import { buttonVariants, Navbar } from "@packages/ui/components";
+import Link from "next/link";
 import { BoardEditor } from "@/widgets/board-editor";
 
 export async function BoardPage({ searchParams }: PageProps<"/board">) {
@@ -6,18 +8,21 @@ export async function BoardPage({ searchParams }: PageProps<"/board">) {
   const parsedBoardId = BoardIdSchema.safeParse(boardId);
 
   if (parsedBoardId.success) {
-    return <BoardEditor key={parsedBoardId.data} boardId={parsedBoardId.data} />;
+    return <BoardEditor boardId={parsedBoardId.data} />;
   }
 
   return (
-    <main className="flex h-dvh flex-col overflow-hidden bg-background text-foreground">
-      <header className="flex h-16 shrink-0 items-center border-b border-border px-4 sm:px-6">
+    <div className="flex h-dvh flex-col bg-background text-foreground">
+      <Navbar className="h-16 justify-between bg-card sm:px-6">
         <h1 className="font-semibold">Доска</h1>
-      </header>
-      <p className="p-4">
+        <Link href="/" className={buttonVariants({ variant: "ghost" })}>
+          На главную
+        </Link>
+      </Navbar>
+      <main className="p-4 sm:px-6">
         Укажите boardId длиной от 1 до 64 символов. Допустимы латинские буквы, цифры, дефис и
         подчёркивание.
-      </p>
-    </main>
+      </main>
+    </div>
   );
 }

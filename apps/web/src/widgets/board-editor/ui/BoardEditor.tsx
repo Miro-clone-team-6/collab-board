@@ -1,7 +1,7 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { useCallback, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { type KeyboardEvent, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { BoardConnectionStatus } from "../model/types";
 import { BoardCommentsPanel } from "./BoardCommentsPanel";
 import { BoardEditorHeader } from "./BoardEditorHeader";
@@ -23,6 +23,10 @@ function subscribeToViewport(onChange: () => void) {
 }
 
 export function BoardEditor({ boardId }: { boardId: string }) {
+  return <BoardEditorWorkspace key={boardId} boardId={boardId} />;
+}
+
+function BoardEditorWorkspace({ boardId }: { boardId: string }) {
   const [connection, setConnection] = useState<BoardConnectionStatus>("connecting");
   const [commentsOpen, setCommentsOpen] = useState<boolean>();
   const isMobile = useSyncExternalStore(
@@ -34,43 +38,30 @@ export function BoardEditor({ boardId }: { boardId: string }) {
   const canvasBlocked = isMobile && showComments;
 
   const editor = useRef<{ retry: () => void }>(null);
-  const canvas = useRef<HTMLElement>(null);
   const commentsTrigger = useRef<HTMLButtonElement>(null);
   const commentsCloseButton = useRef<HTMLButtonElement>(null);
 
-  const closeComments = useCallback(() => {
+  function closeComments() {
     setCommentsOpen(false);
     commentsTrigger.current?.focus();
-  }, []);
+  }
+
+  function handleCommentsKeyDown(event: KeyboardEvent<HTMLButtonElement>) {
+    if (
+      event.key === "Escape" &&
+      !event.defaultPrevented &&
+      !event.nativeEvent.isComposing &&
+      showComments
+    ) {
+      event.preventDefault();
+      event.stopPropagation();
+      closeComments();
+    }
+  }
 
   useLayoutEffect(() => {
     if (canvasBlocked) commentsCloseButton.current?.focus();
   }, [canvasBlocked]);
-
-  useLayoutEffect(() => {
-    function handleKeyDown(event: KeyboardEvent) {
-      if (!canvas.current?.inert) return;
-
-      if (event.key === "Escape") {
-        event.preventDefault();
-        event.stopImmediatePropagation();
-        closeComments();
-        return;
-      }
-
-      // Excalidraw registers palette and search shortcuts on window in capture phase.
-      const key = event.key.toLowerCase();
-      if (
-        (event.ctrlKey || event.metaKey) &&
-        (key === "/" || key === "f" || (event.shiftKey && key === "p"))
-      ) {
-        event.stopImmediatePropagation();
-      }
-    }
-
-    window.addEventListener("keydown", handleKeyDown, true);
-    return () => window.removeEventListener("keydown", handleKeyDown, true);
-  }, [closeComments]);
 
   return (
     <div className="flex h-dvh flex-col overflow-hidden bg-background text-foreground">
@@ -79,6 +70,7 @@ export function BoardEditor({ boardId }: { boardId: string }) {
         onRetry={() => editor.current?.retry()}
         commentsOpen={showComments}
         commentsTrigger={commentsTrigger}
+        onCommentsKeyDown={handleCommentsKeyDown}
         onToggleComments={() => {
           if (showComments) closeComments();
           else setCommentsOpen(true);
@@ -86,10 +78,9 @@ export function BoardEditor({ boardId }: { boardId: string }) {
       />
       <main className="relative isolate flex min-h-0 flex-1">
         <section
-          ref={canvas}
           inert={canvasBlocked}
           aria-label="Холст доски"
-          className="relative min-w-0 flex-1 bg-canvas-bg"
+          className="relative isolate min-w-0 flex-1 bg-canvas-bg"
         >
           <ExcalidrawEditor
             boardId={boardId}
@@ -97,10 +88,20 @@ export function BoardEditor({ boardId }: { boardId: string }) {
             editorRef={editor}
           />
         </section>
+        {canvasBlocked && (
+          <button
+            type="button"
+            aria-label="Закрыть панель комментариев"
+            tabIndex={-1}
+            className="absolute inset-0 z-10 bg-black/40 md:hidden"
+            onClick={closeComments}
+          />
+        )}
         <BoardCommentsPanel
           open={commentsOpen}
           closeButton={commentsCloseButton}
           onClose={closeComments}
+          onCloseKeyDown={handleCommentsKeyDown}
         />
       </main>
     </div>

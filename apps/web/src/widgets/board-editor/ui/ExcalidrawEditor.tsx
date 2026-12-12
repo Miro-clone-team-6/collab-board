@@ -10,7 +10,16 @@ import {
 import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 import { cn } from "cn";
 import { useTheme } from "next-themes";
-import { type Ref, useEffect, useImperativeHandle, useRef, useState } from "react";
+import {
+  memo,
+  type Ref,
+  useCallback,
+  useEffect,
+  useEffectEvent,
+  useImperativeHandle,
+  useRef,
+  useState,
+} from "react";
 import { connectExcalidrawRoom } from "../model/excalidraw-room";
 import "@excalidraw/excalidraw/index.css";
 import type { BoardConnectionStatus } from "../model/types";
@@ -20,10 +29,10 @@ function getInitialScene() {
   const viewBackgroundColor = getComputedStyle(document.documentElement)
     .getPropertyValue("--canvas-scene-bg")
     .trim();
-  return { appState: { viewBackgroundColor } };
+  return viewBackgroundColor ? { appState: { viewBackgroundColor } } : null;
 }
 
-export default function ExcalidrawEditor({
+const ExcalidrawEditor = memo(function ExcalidrawEditor({
   boardId,
   editorRef,
   onConnectionChange,
@@ -34,21 +43,41 @@ export default function ExcalidrawEditor({
 }) {
   const [api, setApi] = useState<ExcalidrawImperativeAPI | null>(null);
   const { resolvedTheme } = useTheme();
+  const containerRef = useRef<HTMLDivElement>(null);
   const room = useRef<ReturnType<typeof connectExcalidrawRoom> | null>(null);
+  const reportConnection = useEffectEvent(onConnectionChange);
 
   useImperativeHandle(editorRef, () => ({ retry: () => room.current?.retry() }), []);
 
   useEffect(() => {
     if (!api) return;
-    const activeRoom = connectExcalidrawRoom(boardId, api, onConnectionChange);
+    const activeRoom = connectExcalidrawRoom(boardId, api, (status) => reportConnection(status));
     room.current = activeRoom;
     return () => {
       activeRoom.dispose();
       room.current = null;
     };
-  }, [api, boardId, onConnectionChange]);
+  }, [api, boardId]);
 
-  function addSticky() {
+  useEffect(() => {
+    const container = containerRef.current;
+    if (!api || !container) return;
+
+    const closeSearchOnBlur = (event: FocusEvent) => {
+      if (event.relatedTarget instanceof Node && container.contains(event.relatedTarget)) return;
+
+      const sidebar = api.getAppState().openSidebar;
+      if (sidebar?.name === "default" && sidebar.tab === "search") {
+        // Excalidraw's search listens on window until the search tab is unmounted.
+        api.toggleSidebar({ name: sidebar.name, force: false });
+      }
+    };
+
+    container.addEventListener("focusout", closeSearchOnBlur);
+    return () => container.removeEventListener("focusout", closeSearchOnBlur);
+  }, [api]);
+
+  const addSticky = useCallback(() => {
     if (!api) return;
     const state = api.getAppState();
     const center = viewportCoordsToSceneCoords(
@@ -73,49 +102,59 @@ export default function ExcalidrawEditor({
       captureUpdate: CaptureUpdateAction.IMMEDIATELY,
     });
     api.setActiveTool({ type: "selection" });
-  }
+  }, [api]);
+
+  const renderTopRightUI = useCallback(
+    (isMobile: boolean) => (
+      <Button
+        aria-label="Добавить стикер"
+        className={cn(
+          "shrink-0 p-0! [--button-bg:var(--color-surface-low)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--focus-highlight-color) disabled:opacity-50",
+          // Keep the custom button out of the narrow row of drawing tools.
+          isMobile && "pointer-events-auto absolute top-16 left-0",
+        )}
+        disabled={!api}
+        onSelect={addSticky}
+        title="Добавить стикер"
+      >
+        <svg
+          aria-hidden="true"
+          width="16"
+          height="16"
+          viewBox="0 0 24 24"
+          fill="none"
+          strokeWidth="1.5"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          className="stroke-sticky-yellow-stroke"
+        >
+          <path
+            className="fill-sticky-yellow"
+            d="M4.5 2.75h15a1.75 1.75 0 0 1 1.75 1.75v10l-6.75 6.75h-10a1.75 1.75 0 0 1-1.75-1.75v-15A1.75 1.75 0 0 1 4.5 2.75Z"
+          />
+          <path
+            className="fill-sticky-yellow-fold"
+            d="M14.5 21.25v-5a1.75 1.75 0 0 1 1.75-1.75h5Z"
+          />
+          <path d="M7 8h10M7 12h5" />
+        </svg>
+      </Button>
+    ),
+    [api, addSticky],
+  );
 
   return (
-    <div className="absolute inset-0">
+    <div ref={containerRef} className="absolute inset-0">
       <Excalidraw
         excalidrawAPI={setApi}
         initialData={getInitialScene}
         langCode="ru-RU"
         theme={resolvedTheme === "dark" ? "dark" : "light"}
         handleKeyboardGlobally={false}
-        renderTopRightUI={(isMobile) => (
-          <Button
-            aria-label="Добавить стикер"
-            className={cn(
-              "shrink-0 p-0! [--button-bg:var(--color-surface-low)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--focus-highlight-color) disabled:opacity-50",
-              // Keep the custom button out of the narrow row of drawing tools.
-              isMobile && "pointer-events-auto absolute top-16 left-0",
-            )}
-            disabled={!api}
-            onSelect={addSticky}
-            title="Добавить стикер"
-          >
-            <svg
-              aria-hidden="true"
-              width="16"
-              height="16"
-              viewBox="0 0 24 24"
-              fill="none"
-              strokeWidth="1.5"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              className="stroke-amber-700"
-            >
-              <path
-                className="fill-sticky-yellow"
-                d="M4.5 2.75h15a1.75 1.75 0 0 1 1.75 1.75v10l-6.75 6.75h-10a1.75 1.75 0 0 1-1.75-1.75v-15A1.75 1.75 0 0 1 4.5 2.75Z"
-              />
-              <path className="fill-amber-400" d="M14.5 21.25v-5a1.75 1.75 0 0 1 1.75-1.75h5Z" />
-              <path d="M7 8h10M7 12h5" />
-            </svg>
-          </Button>
-        )}
+        renderTopRightUI={renderTopRightUI}
       />
     </div>
   );
-}
+});
+
+export default ExcalidrawEditor;

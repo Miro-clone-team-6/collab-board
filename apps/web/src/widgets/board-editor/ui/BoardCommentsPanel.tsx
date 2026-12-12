@@ -1,21 +1,27 @@
 import { Button } from "@packages/ui/components";
 import { cn } from "cn";
 import { MessageSquare, X } from "lucide-react";
-import type { Ref } from "react";
+import type { KeyboardEventHandler, Ref } from "react";
 
 type BoardCommentsPanelProps = {
   open: boolean | undefined;
   closeButton: Ref<HTMLButtonElement>;
   onClose: () => void;
+  onCloseKeyDown: KeyboardEventHandler<HTMLButtonElement>;
 };
 
-export function BoardCommentsPanel({ open, closeButton, onClose }: BoardCommentsPanelProps) {
+export function BoardCommentsPanel({
+  open,
+  closeButton,
+  onClose,
+  onCloseKeyDown,
+}: BoardCommentsPanelProps) {
   return (
     <aside
       id="board-comments"
       aria-labelledby="board-comments-title"
       className={cn(
-        "absolute inset-y-0 right-0 z-10 w-80 max-w-full shrink-0 flex-col border-l border-border bg-card shadow-lg md:static md:shadow-none",
+        "absolute inset-y-0 right-0 z-20 w-80 max-w-full shrink-0 flex-col border-l bg-card shadow-lg md:static md:shadow-none",
         open === undefined ? "hidden md:flex" : open ? "flex" : "hidden",
       )}
     >
@@ -30,6 +36,7 @@ export function BoardCommentsPanel({ open, closeButton, onClose }: BoardComments
             size="icon"
             aria-label="Закрыть комментарии"
             onClick={onClose}
+            onKeyDown={onCloseKeyDown}
           >
             <X aria-hidden="true" />
           </Button>
@@ -43,7 +50,7 @@ export function BoardCommentsPanel({ open, closeButton, onClose }: BoardComments
             size="xs"
             disabled
             aria-pressed="true"
-            className="bg-card text-accent-foreground shadow-xs disabled:opacity-100"
+            className="bg-card text-card-foreground shadow-xs"
           >
             Открытые
           </Button>
