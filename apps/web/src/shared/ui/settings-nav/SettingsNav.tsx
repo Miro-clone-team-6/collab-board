@@ -1,5 +1,6 @@
 "use client";
 
+import { Button, buttonVariants } from "@packages/ui/components";
 import { cn } from "cn";
 import {
   type ComponentProps,
@@ -9,8 +10,6 @@ import {
   type ReactNode,
   useContext,
 } from "react";
-
-import { Button, buttonVariants } from "../button/Button";
 
 type Orientation = "vertical" | "horizontal";
 
@@ -24,7 +23,7 @@ function SettingsNav({
   return (
     <OrientationContext value={orientation}>
       <nav
-        aria-label="Settings"
+        aria-label="Разделы настроек"
         data-slot="settings-nav"
         data-orientation={orientation}
         className={cn(
@@ -74,7 +73,7 @@ function SettingsNavItem({
           aria-hidden="true"
           className={cn(
             "ml-auto size-1.5 rounded-full",
-            indicator === "success" ? "bg-success" : "bg-amber-500",
+            indicator === "success" ? "bg-success" : "bg-warning",
           )}
         />
       ) : null}

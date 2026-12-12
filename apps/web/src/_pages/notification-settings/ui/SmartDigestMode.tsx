@@ -12,7 +12,7 @@ export function SmartDigestMode({ checked, onCheckedChange }: SmartDigestModePro
         <Brain aria-hidden="true" className="size-5" />
       </span>
       <div className="min-w-0 flex-1">
-        <Typography as="h2" variant="label">
+        <Typography as="h2" variant="body-medium">
           <label id="smart-digest-label" htmlFor="smart-digest">
             Smart Digest Mode
           </label>

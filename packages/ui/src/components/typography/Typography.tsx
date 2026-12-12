@@ -1,46 +1,66 @@
 import { cva, type VariantProps } from "class-variance-authority";
 import { cn } from "cn";
-import type { ComponentPropsWithoutRef } from "react";
-
-// The length hint keeps cn from treating custom size tokens as text colors.
-const sectionMetrics =
-  "text-(length:--text-ui-section) leading-(--text-ui-section--line-height) tracking-(--text-ui-section--letter-spacing)";
-const panelMetrics =
-  "text-(length:--text-ui-panel) leading-(--text-ui-panel--line-height) tracking-(--text-ui-panel--letter-spacing)";
-const bodyMetrics =
-  "text-(length:--text-ui-body) leading-(--text-ui-body--line-height) tracking-(--text-ui-body--letter-spacing)";
+import type { ComponentPropsWithRef, ElementType, ReactNode } from "react";
 
 const typographyVariants = cva("", {
   variants: {
     variant: {
-      "page-large":
-        "font-ui-heading text-(length:--text-ui-page-large) leading-(--text-ui-page-large--line-height) font-bold tracking-(--text-ui-page-large--letter-spacing)",
-      page: "font-ui-heading text-(length:--text-ui-page) leading-(--text-ui-page--line-height) font-bold tracking-(--text-ui-page--letter-spacing)",
-      section: [sectionMetrics, "font-ui-heading font-semibold"],
-      "section-strong": [sectionMetrics, "font-ui-heading font-bold"],
-      panel: [panelMetrics, "font-ui-heading font-bold"],
-      toolbar: [panelMetrics, "font-ui-body font-normal"],
-      card: "font-ui-body text-(length:--text-ui-card) leading-(--text-ui-card--line-height) font-semibold tracking-(--text-ui-card--letter-spacing)",
-      label: [bodyMetrics, "font-ui-body font-semibold"],
-      body: [bodyMetrics, "font-ui-body font-normal"],
-      caption:
-        "font-ui-body text-(length:--text-ui-caption) leading-(--text-ui-caption--line-height) font-normal tracking-(--text-ui-caption--letter-spacing)",
+      display: "font-heading text-[3.5rem] font-bold leading-[1.1] tracking-tight sm:text-[4rem]",
+      h1: "font-heading text-[1.75rem] font-bold leading-[1.2] tracking-tight sm:text-[2rem]",
+      h2: "font-heading text-[1.375rem] font-bold leading-[1.25] tracking-tight sm:text-2xl",
+      h3: "font-heading text-lg font-semibold leading-[1.3] sm:text-xl",
+      body: "font-sans text-sm font-normal leading-normal",
+      "body-medium": "font-sans text-sm font-medium leading-normal",
+      caption: "font-sans text-xs font-normal leading-[1.4]",
+      label: "font-sans text-[0.8125rem] font-medium leading-none",
+      "section-label":
+        "font-sans text-[0.6875rem] font-semibold leading-none tracking-[0.05em] uppercase",
+      mono: "font-mono text-sm font-medium leading-[1.4]",
     },
+  },
+  defaultVariants: {
+    variant: "body",
   },
 });
 
-type TypographyTag = "h1" | "h2" | "h3" | "h4" | "h5" | "h6" | "p" | "span";
-export type TypographyVariant = NonNullable<VariantProps<typeof typographyVariants>["variant"]>;
-export type TypographyProps = ComponentPropsWithoutRef<TypographyTag> & {
-  as?: TypographyTag;
-  variant?: TypographyVariant;
-};
+const VARIANT_TAG_MAP = {
+  display: "h1",
+  h1: "h1",
+  h2: "h2",
+  h3: "h3",
+  body: "p",
+  "body-medium": "p",
+  caption: "p",
+  label: "span",
+  "section-label": "span",
+  mono: "code",
+} as const;
 
-export function Typography({
-  as: Tag = "p",
+type TypographyVariant = NonNullable<VariantProps<typeof typographyVariants>["variant"]>;
+
+type TypographyProps<T extends ElementType = "p"> = {
+  as?: T | undefined;
+  variant?: TypographyVariant | undefined;
+  children?: ReactNode;
+} & Omit<ComponentPropsWithRef<T>, "as" | "variant" | "children">;
+
+function Typography<T extends ElementType = "p">({
+  as,
   variant = "body",
   className,
   ...props
-}: TypographyProps) {
-  return <Tag className={cn(typographyVariants({ variant }), className)} {...props} />;
+}: TypographyProps<T>) {
+  const Tag = (as ?? VARIANT_TAG_MAP[variant]) as ElementType;
+
+  return (
+    <Tag
+      data-slot="typography"
+      data-variant={variant}
+      className={cn(typographyVariants({ variant }), className)}
+      {...props}
+    />
+  );
 }
+
+export { Typography, typographyVariants };
+export type { TypographyProps, TypographyVariant };

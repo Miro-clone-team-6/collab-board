@@ -28,7 +28,7 @@ export function NotificationMatrix({ preferences, onChange }: NotificationMatrix
             <ListChecks aria-hidden="true" className="size-4" />
           </span>
           <div>
-            <Typography as="h2" variant="section" id="notification-matrix-heading">
+            <Typography as="h2" variant="h3" id="notification-matrix-heading">
               Notification Matrix
             </Typography>
             <p className="text-xs text-muted-foreground">

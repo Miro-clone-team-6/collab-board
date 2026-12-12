@@ -14,7 +14,7 @@ export async function BoardPage({ searchParams }: PageProps<"/board">) {
   return (
     <div className="flex h-dvh flex-col bg-background text-foreground">
       <Navbar className="h-16 justify-between bg-card sm:px-6">
-        <Typography as="h1" variant="toolbar">
+        <Typography as="h1" variant="body-medium">
           Доска
         </Typography>
         <Link href="/" className={buttonVariants({ variant: "ghost" })}>
@@ -22,7 +22,7 @@ export async function BoardPage({ searchParams }: PageProps<"/board">) {
         </Link>
       </Navbar>
       <main className="flex flex-col gap-1 p-4 sm:px-6">
-        <Typography as="h2" variant="section">
+        <Typography as="h2" variant="h3">
           Некорректная ссылка на доску
         </Typography>
         <Typography variant="body" className="text-muted-foreground">

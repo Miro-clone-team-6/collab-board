@@ -9,12 +9,11 @@ import {
   buttonVariants,
   Field,
   Input,
-  SettingsCardFooter,
-  SettingsCardHeader,
   Textarea,
+  Typography,
 } from "@packages/ui/components";
 import { AtSign, Check, Mail, Upload, UserRound } from "lucide-react";
-import { type ReactNode, useRef } from "react";
+import { useRef } from "react";
 
 import { BIO_LIMIT, type ProfileDraft } from "../model/draft";
 
@@ -28,43 +27,6 @@ function initials(name: string) {
     .slice(0, 2)
     .map((part) => part[0]?.toUpperCase() ?? "")
     .join("");
-}
-
-function IconInput({
-  id,
-  icon,
-  value,
-  onChange,
-  autoComplete,
-  type = "text",
-  className,
-}: {
-  id: string;
-  icon: ReactNode;
-  value: string;
-  onChange: (value: string) => void;
-  autoComplete?: string;
-  type?: string;
-  className?: string;
-}) {
-  return (
-    <div className="relative">
-      <span
-        aria-hidden
-        className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground"
-      >
-        {icon}
-      </span>
-      <Input
-        id={id}
-        type={type}
-        autoComplete={autoComplete}
-        value={value}
-        onChange={(event) => onChange(event.target.value)}
-        className={className ?? "h-10 bg-card pl-8 dark:bg-card"}
-      />
-    </div>
-  );
 }
 
 export function ProfileForm({
@@ -115,21 +77,25 @@ export function ProfileForm({
         onSave();
       }}
     >
-      <SettingsCardHeader
-        title="Публичный профиль"
-        titleVariant="section-strong"
-        description="Имя и описание видны на курсорах и карточках доски."
-      >
+      <div className="flex items-start justify-between gap-4">
+        <div className="flex min-w-0 flex-col gap-1">
+          <Typography as="h2" variant="h3">
+            Публичный профиль
+          </Typography>
+          <Typography variant="body" className="text-muted-foreground">
+            Имя и описание видны на курсорах и карточках доски.
+          </Typography>
+        </div>
         <Badge variant="secondary" className="shrink-0 gap-1.5">
           <span aria-hidden="true" className="size-1.5 rounded-full bg-success" />
           На доске
         </Badge>
-      </SettingsCardHeader>
+      </div>
 
       <div className="flex flex-col items-start gap-4 rounded-xl border bg-card p-4 @sm:flex-row @sm:items-center">
-        <Avatar className="size-20 bg-sticky-blue after:border-transparent">
+        <Avatar size="xl" className="bg-sticky-blue after:border-transparent">
           {value.photoUrl ? <AvatarImage src={value.photoUrl} alt="" /> : null}
-          <AvatarFallback className="bg-sticky-blue text-xl font-semibold text-blue-700">
+          <AvatarFallback className="bg-sticky-blue font-semibold text-blue-700">
             {initials(value.displayName || value.fullName)}
           </AvatarFallback>
         </Avatar>
@@ -170,12 +136,13 @@ export function ProfileForm({
       </div>
 
       <Field label="Полное имя" htmlFor="full-name" action="Обязательно">
-        <IconInput
+        <Input
           id="full-name"
-          icon={<UserRound className="size-4" />}
+          startIcon={<UserRound className="size-4" />}
           autoComplete="name"
           value={value.fullName}
-          onChange={(fullName) => update({ fullName })}
+          onChange={(event) => update({ fullName: event.target.value })}
+          className="bg-card dark:bg-card"
         />
       </Field>
 
@@ -193,28 +160,23 @@ export function ProfileForm({
           </button>
         }
       >
-        <div className="relative">
-          <span
-            aria-hidden
-            className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground"
-          >
-            <Mail className="size-4" />
-          </span>
-          <Input
-            ref={emailRef}
-            id="work-email"
-            type="email"
-            autoComplete="email"
-            value={value.email}
-            onChange={(event) => update({ email: event.target.value })}
-            className="h-10 bg-muted pr-32 pl-8 text-muted-foreground dark:bg-muted"
-          />
-          {value.email === saved.email && saved.email.length > 0 ? (
-            <Badge className="pointer-events-none absolute top-1/2 right-2 -translate-y-1/2 bg-success/15 text-success">
-              Подтверждена
-            </Badge>
-          ) : null}
-        </div>
+        <Input
+          ref={emailRef}
+          id="work-email"
+          type="email"
+          autoComplete="email"
+          startIcon={<Mail className="size-4" />}
+          endAction={
+            value.email === saved.email && saved.email.length > 0 ? (
+              <Badge variant="success" className="pointer-events-none">
+                Подтверждена
+              </Badge>
+            ) : null
+          }
+          value={value.email}
+          onChange={(event) => update({ email: event.target.value })}
+          className="bg-muted text-muted-foreground dark:bg-muted"
+        />
       </Field>
 
       <Field
@@ -222,11 +184,12 @@ export function ProfileForm({
         htmlFor="display-name"
         hint="Так вас видят на курсорах и стикерах."
       >
-        <IconInput
+        <Input
           id="display-name"
-          icon={<AtSign className="size-4" />}
+          startIcon={<AtSign className="size-4" />}
           value={value.displayName}
-          onChange={(displayName) => update({ displayName })}
+          onChange={(event) => update({ displayName: event.target.value })}
+          className="bg-card dark:bg-card"
         />
       </Field>
 
@@ -247,7 +210,7 @@ export function ProfileForm({
 
       <CanvasPreview name={value.displayName || value.fullName} />
 
-      <SettingsCardFooter className="flex-wrap">
+      <div className="flex flex-wrap items-center gap-3">
         <Button type="submit" disabled={!dirty || value.fullName.trim().length === 0}>
           <Check />
           Сохранить
@@ -262,7 +225,7 @@ export function ProfileForm({
         >
           Сбросить
         </Button>
-      </SettingsCardFooter>
+      </div>
     </form>
   );
 }

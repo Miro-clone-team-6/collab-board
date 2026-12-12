@@ -93,7 +93,7 @@ function BoardEditorWorkspace({ boardId }: { boardId: string }) {
             type="button"
             aria-label="Закрыть панель комментариев"
             tabIndex={-1}
-            className="absolute inset-0 z-10 bg-black/40 md:hidden"
+            className="absolute inset-0 z-10 bg-overlay md:hidden"
             onClick={closeComments}
           />
         )}

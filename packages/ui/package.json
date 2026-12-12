@@ -3,6 +3,9 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
+  "sideEffects": [
+    "*.css"
+  ],
   "exports": {
     "./globals.css": "./src/styles/globals.css",
     "./postcss.config": "./postcss.config.mjs",
@@ -14,6 +17,7 @@
   "dependencies": {
     "@base-ui/react": "^1.9.0",
     "@fontsource-variable/inter": "5.3.1",
+    "@fontsource-variable/jetbrains-mono": "5.3.1",
     "@fontsource-variable/plus-jakarta-sans": "5.3.1",
     "class-variance-authority": "^0.7.1",
     "cn": "catalog:",
@@ -24,9 +28,9 @@
   },
   "devDependencies": {
     "@packages/typescript-config": "workspace:*",
+    "@storybook/react-vite": "catalog:",
     "@types/react": "catalog:",
     "@types/react-dom": "catalog:",
-    "typescript": "catalog:",
-    "@storybook/react-vite": "catalog:"
+    "typescript": "catalog:"
   }
 }

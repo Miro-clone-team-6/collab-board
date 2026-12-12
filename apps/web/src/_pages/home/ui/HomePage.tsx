@@ -25,7 +25,7 @@ export function HomePage() {
         <Navbar menu={<MobileSidebar />} />
         <main className="mx-auto flex w-full max-w-5xl flex-1 flex-col gap-8 p-4 sm:p-6">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <Typography as="h1" variant="page">
+            <Typography as="h1" variant="h1">
               Привет, {user.name}
             </Typography>
             <Link href="/board" className={buttonVariants()}>
@@ -35,7 +35,7 @@ export function HomePage() {
 
           <section className="flex flex-col gap-3">
             <div className="flex items-center justify-between">
-              <Typography as="h2" variant="section">
+              <Typography as="h2" variant="h2">
                 Недавние доски
               </Typography>
               <Link href="/boards" className="text-sm underline">

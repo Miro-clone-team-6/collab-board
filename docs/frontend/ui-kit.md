@@ -33,7 +33,7 @@ apps/web/src/widgets экраны: Link, данные, фичи
    Условный пример составного импорта:
 
    ```tsx
-   import { Navbar, NavbarActions, NavbarSearch } from "@packages/ui/components";
+   import { Navbar, NavbarActions } from "@packages/ui/components";
    ```
 
 2. Если нужен `"use client"`, поставить его на виджет или фичу в `apps/web`,
@@ -43,8 +43,8 @@ apps/web/src/widgets экраны: Link, данные, фичи
 3. Цвета и отступы — токенами темы (`bg-primary`, `text-muted-foreground`),
    не произвольным `zinc`. Сборка классов — через `cn` из пакета `cn`.
 
-Иконки в приложении — `lucide-react` в `apps/web`. В ките иконка — слот
-(`children`), кроме тех мест, где она часть контрола (поиск в `NavbarSearch`).
+Иконки в приложении — `lucide-react` в `apps/web`. В ките иконка передаётся слотом
+(`children`, `startIcon`, `endAction`), кроме встроенных индикаторов и контролов (`Button`, `Badge`, `Checkbox`, `Dialog`, `PasswordInput`, `Select`, `Toast`).
 
 ## Добавить компонент в кит
 

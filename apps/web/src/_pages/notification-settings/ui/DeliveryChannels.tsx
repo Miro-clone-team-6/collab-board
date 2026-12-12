@@ -13,7 +13,7 @@ export function DeliveryChannels({ emailEnabled, onEmailEnabledChange }: Deliver
       <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
         <Typography
           as="h2"
-          variant="section"
+          variant="h3"
           id="delivery-channels-heading"
           className="flex items-center gap-2"
         >

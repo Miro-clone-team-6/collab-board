@@ -20,7 +20,7 @@ export function TelegramConnectionPanel() {
   return (
     <div className="mt-4 rounded-xl bg-accent/60 p-4 sm:p-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <Typography as="h3" variant="label" className="flex items-center gap-2">
+        <Typography as="h3" variant="body-medium" className="flex items-center gap-2">
           <span className="flex size-6 items-center justify-center rounded-full bg-primary text-primary-foreground">
             <Send aria-hidden="true" className="size-3.5" />
           </span>

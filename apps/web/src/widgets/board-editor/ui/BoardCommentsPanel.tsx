@@ -27,7 +27,7 @@ export function BoardCommentsPanel({
     >
       <div className="grid gap-2 px-4 pt-4 pb-2">
         <div className="flex items-center justify-between gap-2">
-          <Typography as="h2" variant="panel" id="board-comments-title">
+          <Typography as="h2" variant="h3" id="board-comments-title">
             Комментарии
           </Typography>
           <Button
