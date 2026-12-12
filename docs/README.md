@@ -13,6 +13,7 @@
 | [Frontend](frontend/README.md) | Next.js, FSD, данные и стили |
 | [Решения](decisions/README.md) | Принятые решения и их обоснования |
 | [Pull Request](pull-request.md) | Коммиты и подготовка изменений |
+| [Spec Kit](spec-kit.md) | Установка и работа по спецификациям |
 | [Ревью](review.md) | Проверка изменений |
 | [Тестирование](tests.md) | Описание подхода к тестированию |
 
