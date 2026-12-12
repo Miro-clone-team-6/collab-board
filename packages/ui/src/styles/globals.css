@@ -41,7 +41,8 @@
   --border: #e2e8f0;
   --input: #e2e8f0;
   --ring: #2563eb;
-  --canvas-bg: #f8fafc;
+  --canvas-scene-bg: #f8fafc;
+  --canvas-bg: var(--canvas-scene-bg);
   --canvas-grid: #e2e8f0;
 }
 

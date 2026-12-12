@@ -1,69 +1,107 @@
-import {
-  Avatar,
-  AvatarFallback,
-  Button,
-  Navbar,
-  NavbarActions,
-  Separator,
-} from "@packages/ui/components";
-import { MessageSquare, RotateCw, Share2, Workflow } from "lucide-react";
+import { Button, Navbar, NavbarActions, Separator } from "@packages/ui/components";
+import { cn } from "cn";
+import { ChevronDown, MessageSquare, RotateCw, Share2, Workflow } from "lucide-react";
 import Link from "next/link";
+import type { Ref } from "react";
 import { ThemeToggle } from "@/features/toggle-theme";
 import type { BoardConnectionStatus } from "../model/types";
 
-const connectionIndicator = {
-  connecting: { label: "Подключение к доске", color: "bg-muted-foreground" },
-  connected: { label: "Доска подключена", color: "bg-success" },
-  syncing: { label: "Синхронизация правок", color: "bg-primary" },
-  reconnecting: { label: "Соединение с доской восстанавливается", color: "bg-primary" },
-  "join-rejected": { label: "Не удалось подключиться к доске", color: "bg-destructive" },
-  "join-capacity": { label: "Достигнут лимит досок. Подключитесь позже", color: "bg-destructive" },
-  invalid: {
-    label: "Правка осталась локальной. Проверьте её данные и размер",
-    color: "bg-destructive",
-  },
-  limit: { label: "Достигнут лимит доски. Правка осталась локальной", color: "bg-destructive" },
-  "file-conflict": { label: "Конфликт файлов. Правка осталась локальной", color: "bg-destructive" },
-  interrupted: {
-    label: "Неподтверждённая правка осталась локальной",
+const connectionIndicator: Record<
+  BoardConnectionStatus,
+  { label: string; shortLabel: string; color: string; hasDetails?: boolean; retry?: string }
+> = {
+  connecting: {
+    label: "Подключение к доске",
+    shortLabel: "Подключение",
     color: "bg-muted-foreground",
   },
-  conflict: { label: "Конфликт правок. Показано состояние сервера", color: "bg-destructive" },
-} satisfies Record<BoardConnectionStatus, { label: string; color: string }>;
+  connected: { label: "Доска подключена", shortLabel: "Подключено", color: "bg-success" },
+  syncing: { label: "Синхронизация правок", shortLabel: "Сохранение", color: "bg-primary" },
+  reconnecting: {
+    label: "Соединение с доской восстанавливается",
+    shortLabel: "Восстановление",
+    color: "bg-primary",
+  },
+  "join-rejected": {
+    label: "Не удалось подключиться к доске",
+    shortLabel: "Ошибка связи",
+    color: "bg-destructive",
+    hasDetails: true,
+  },
+  "join-capacity": {
+    label: "Достигнут лимит досок. Подключитесь позже",
+    shortLabel: "Лимит досок",
+    color: "bg-destructive",
+    hasDetails: true,
+    retry: "Повторить подключение",
+  },
+  invalid: {
+    label: "Правка осталась локальной. Проверьте её данные и размер",
+    shortLabel: "Ошибка",
+    color: "bg-destructive",
+    hasDetails: true,
+    retry: "Повторить отправку",
+  },
+  limit: {
+    label: "Достигнут лимит доски. Правка осталась локальной",
+    shortLabel: "Лимит доски",
+    color: "bg-destructive",
+    hasDetails: true,
+    retry: "Повторить отправку",
+  },
+  "file-conflict": {
+    label: "Конфликт файлов. Правка осталась локальной",
+    shortLabel: "Конфликт",
+    color: "bg-destructive",
+    hasDetails: true,
+    retry: "Повторить отправку",
+  },
+  interrupted: {
+    label: "Неподтверждённая правка осталась локальной",
+    shortLabel: "Правка локально",
+    color: "bg-muted-foreground",
+    hasDetails: true,
+    retry: "Повторить отправку",
+  },
+  conflict: {
+    label: "Конфликт правок. Показано состояние сервера",
+    shortLabel: "Конфликт",
+    color: "bg-destructive",
+    hasDetails: true,
+  },
+};
 
 type BoardEditorHeaderProps = {
   connection: BoardConnectionStatus;
   onRetry: () => void;
-  desktopCommentsOpen: boolean;
-  mobileCommentsOpen: boolean;
-  onToggleDesktopComments: () => void;
-  onToggleMobileComments: () => void;
+  commentsOpen: boolean;
+  commentsTrigger: Ref<HTMLButtonElement>;
+  onToggleComments: () => void;
 };
 
 export function BoardEditorHeader({
   connection,
   onRetry,
-  desktopCommentsOpen,
-  mobileCommentsOpen,
-  onToggleDesktopComments,
-  onToggleMobileComments,
+  commentsOpen,
+  commentsTrigger,
+  onToggleComments,
 }: BoardEditorHeaderProps) {
-  const { label, color } = connectionIndicator[connection];
-  const retryLabel =
-    connection === "join-capacity"
-      ? "Повторить подключение"
-      : connection === "invalid" ||
-          connection === "limit" ||
-          connection === "file-conflict" ||
-          connection === "interrupted"
-        ? "Повторить отправку"
-        : null;
+  const { label, shortLabel, color, hasDetails, retry } = connectionIndicator[connection];
+  const statusText = (
+    <>
+      <span aria-hidden="true" className={`size-2 shrink-0 rounded-full ${color}`} />
+      <span className="truncate sm:hidden">{shortLabel}</span>
+      <span className="hidden truncate sm:inline">{label}</span>
+    </>
+  );
+  const statusClassName =
+    "flex min-w-0 items-center gap-1 rounded-lg bg-muted px-1.5 py-1.5 text-xs text-muted-foreground sm:gap-1.5 sm:px-2";
 
   return (
-    <Navbar className="z-10 h-16 gap-2 bg-card px-3 shadow-xs sm:gap-4 sm:px-6">
+    <Navbar className="relative z-10 h-16 gap-2 bg-card px-3 shadow-xs sm:gap-4 sm:px-6">
       <Link
-        href="/boards"
-        aria-label="CollabBoard — к списку досок"
+        href="/"
+        aria-label="CollabBoard — на главную"
         className="flex shrink-0 items-center gap-2 rounded-lg font-semibold focus-visible:outline-2 focus-visible:outline-ring"
       >
         <span className="flex size-9 items-center justify-center rounded-lg bg-primary text-primary-foreground">
@@ -72,48 +110,34 @@ export function BoardEditorHeader({
         <span className="hidden text-lg lg:inline">CollabBoard</span>
       </Link>
       <Separator orientation="vertical" className="hidden h-5 self-center sm:block" />
-      <h1 className="truncate rounded-lg bg-accent px-2 py-1.5 text-sm font-semibold text-accent-foreground sm:text-base">
+      <h1 className="sr-only truncate rounded-lg bg-accent px-2 py-1.5 text-sm font-semibold text-accent-foreground min-[375px]:not-sr-only sm:text-base">
         Доска
       </h1>
-      <NavbarActions className="min-w-0 shrink gap-1 sm:gap-2 lg:gap-4">
-        <ul className="hidden shrink-0 -space-x-2 lg:flex" aria-label="Пример участников">
-          <li>
-            <Avatar className="ring-2 ring-card">
-              <AvatarFallback className="bg-generation-subtle text-xs font-semibold text-generation">
-                М
-              </AvatarFallback>
-            </Avatar>
-          </li>
-          <li>
-            <Avatar className="ring-2 ring-card">
-              <AvatarFallback className="bg-primary text-xs font-semibold text-primary-foreground">
-                С
-              </AvatarFallback>
-            </Avatar>
-          </li>
-          <li>
-            <Avatar className="ring-2 ring-card">
-              <AvatarFallback className="bg-accent text-xs font-semibold text-accent-foreground">
-                +2
-              </AvatarFallback>
-            </Avatar>
-          </li>
-        </ul>
-        <output
-          title={label}
-          className="flex min-w-0 items-center gap-1.5 rounded-lg px-1 text-xs text-muted-foreground sm:bg-muted sm:px-2 sm:py-1.5"
-        >
-          <span aria-hidden="true" className={`size-2 shrink-0 rounded-full ${color}`} />
-          <span className="sr-only truncate sm:not-sr-only">{label}</span>
+      <NavbarActions className="min-w-0 shrink gap-0.5 sm:gap-2 lg:gap-4">
+        <output className={hasDetails ? "sr-only" : statusClassName}>
+          <span className="sr-only">{label}</span>
+          {!hasDetails && (
+            <span aria-hidden="true" className="contents">
+              {statusText}
+            </span>
+          )}
         </output>
-        {retryLabel && (
-          <Button
-            variant="outline"
-            size="icon"
-            aria-label={retryLabel}
-            title={retryLabel}
-            onClick={onRetry}
-          >
+        {hasDetails && (
+          <details key={connection} className="min-w-0">
+            <summary
+              aria-label={`Статус синхронизации: ${label}`}
+              className={`${statusClassName} cursor-pointer list-none focus-visible:outline-2 focus-visible:outline-ring [&::-webkit-details-marker]:hidden`}
+            >
+              {statusText}
+              <ChevronDown aria-hidden="true" className="size-3 shrink-0" />
+            </summary>
+            <p className="absolute inset-x-3 top-full mt-2 rounded-lg border border-border bg-popover p-3 text-sm text-popover-foreground shadow-md sm:right-6 sm:left-auto sm:w-72">
+              {label}
+            </p>
+          </details>
+        )}
+        {retry && (
+          <Button variant="outline" size="icon" aria-label={retry} title={retry} onClick={onRetry}>
             <RotateCw aria-hidden="true" />
           </Button>
         )}
@@ -121,30 +145,22 @@ export function BoardEditorHeader({
           size="sm"
           disabled
           aria-label="Поделиться"
-          className="size-8 px-0 disabled:opacity-70 sm:h-9 sm:w-auto sm:gap-1.5 sm:px-4"
+          className={cn(
+            "size-8 px-0 disabled:opacity-70 sm:h-9 sm:w-auto sm:gap-1.5 sm:px-4",
+            retry && "hidden sm:inline-flex",
+          )}
         >
           <Share2 aria-hidden="true" />
           <span className="hidden sm:inline">Поделиться</span>
         </Button>
         <Button
+          ref={commentsTrigger}
           variant="ghost"
           size="icon"
           aria-label="Комментарии"
-          aria-expanded={desktopCommentsOpen}
+          aria-expanded={commentsOpen}
           aria-controls="board-comments"
-          onClick={onToggleDesktopComments}
-          className="hidden md:inline-flex"
-        >
-          <MessageSquare aria-hidden="true" />
-        </Button>
-        <Button
-          variant="ghost"
-          size="icon"
-          aria-label="Комментарии"
-          aria-expanded={mobileCommentsOpen}
-          aria-controls="board-comments"
-          onClick={onToggleMobileComments}
-          className="md:hidden"
+          onClick={onToggleComments}
         >
           <MessageSquare aria-hidden="true" />
         </Button>

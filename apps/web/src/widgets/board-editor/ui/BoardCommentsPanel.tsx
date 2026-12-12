@@ -1,22 +1,22 @@
 import { Button } from "@packages/ui/components";
 import { cn } from "cn";
 import { MessageSquare, X } from "lucide-react";
+import type { Ref } from "react";
 
 type BoardCommentsPanelProps = {
-  desktopOpen: boolean;
-  mobileOpen: boolean;
+  open: boolean | undefined;
+  closeButton: Ref<HTMLButtonElement>;
   onClose: () => void;
 };
 
-export function BoardCommentsPanel({ desktopOpen, mobileOpen, onClose }: BoardCommentsPanelProps) {
+export function BoardCommentsPanel({ open, closeButton, onClose }: BoardCommentsPanelProps) {
   return (
     <aside
       id="board-comments"
       aria-labelledby="board-comments-title"
       className={cn(
         "absolute inset-y-0 right-0 z-10 w-80 max-w-full shrink-0 flex-col border-l border-border bg-card shadow-lg md:static md:shadow-none",
-        mobileOpen ? "flex" : "hidden",
-        desktopOpen ? "md:flex" : "md:hidden",
+        open === undefined ? "hidden md:flex" : open ? "flex" : "hidden",
       )}
     >
       <div className="grid gap-2 px-4 pt-4 pb-2">
@@ -24,7 +24,13 @@ export function BoardCommentsPanel({ desktopOpen, mobileOpen, onClose }: BoardCo
           <h2 id="board-comments-title" className="font-semibold">
             Комментарии
           </h2>
-          <Button variant="ghost" size="icon" aria-label="Закрыть комментарии" onClick={onClose}>
+          <Button
+            ref={closeButton}
+            variant="ghost"
+            size="icon"
+            aria-label="Закрыть комментарии"
+            onClick={onClose}
+          >
             <X aria-hidden="true" />
           </Button>
         </div>
