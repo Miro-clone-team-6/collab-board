@@ -2,6 +2,8 @@ import { cva, type VariantProps } from "class-variance-authority";
 import { cn } from "cn";
 import type { ComponentProps, ElementType } from "react";
 
+import { typographyVariants } from "../typography/Typography";
+
 const cardVariants = cva(
   "flex flex-col rounded-xl border bg-card text-card-foreground shadow-sm transition-all duration-150",
   {
@@ -70,7 +72,7 @@ function CardTitle<T extends CardTitleTag = "h3">({ as, className, ...props }: C
   return (
     <Tag
       data-slot="card-title"
-      className={cn("font-heading text-lg font-semibold leading-snug text-foreground", className)}
+      className={cn(typographyVariants({ variant: "h3" }), "text-foreground", className)}
       {...props}
     />
   );
@@ -80,7 +82,7 @@ function CardDescription({ className, ...props }: ComponentProps<"p">) {
   return (
     <p
       data-slot="card-description"
-      className={cn("text-sm text-muted-foreground", className)}
+      className={cn(typographyVariants({ variant: "body" }), "text-muted-foreground", className)}
       {...props}
     />
   );

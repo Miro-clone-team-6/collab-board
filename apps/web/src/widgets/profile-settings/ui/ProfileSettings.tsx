@@ -1,6 +1,14 @@
 "use client";
 
-import { Badge, Button, Typography } from "@packages/ui/components";
+import {
+  Badge,
+  Button,
+  Card,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+  Typography,
+} from "@packages/ui/components";
 import {
   Bell,
   Blocks,
@@ -24,7 +32,6 @@ import {
 } from "../model/draft";
 import { PasswordForm } from "./PasswordForm";
 import { ProfileForm } from "./ProfileForm";
-import { SettingsCard, SettingsCardFooter, SettingsCardHeader } from "./SettingsCard";
 
 const sections = [
   { id: "profile", label: "Профиль", icon: UserRound },
@@ -200,12 +207,14 @@ export function ProfileSettings() {
               <DeleteAccount />
             </>
           ) : (
-            <SettingsCard>
-              <SettingsCardHeader
-                title={sections.find((item) => item.id === section)?.label ?? ""}
-                description={sectionCopy[section]}
-              />
-            </SettingsCard>
+            <Card className="shadow-none">
+              <CardHeader>
+                <CardTitle as="h2">
+                  {sections.find((item) => item.id === section)?.label ?? ""}
+                </CardTitle>
+                <CardDescription>{sectionCopy[section]}</CardDescription>
+              </CardHeader>
+            </Card>
           )}
         </div>
       </div>
@@ -220,17 +229,25 @@ function DeleteAccount() {
         <TriangleAlert className="size-3.5" />
         Необратимое действие
       </p>
-      <SettingsCard tone="danger" className="@md:flex-row @md:items-center @md:justify-between">
-        <SettingsCardHeader
-          title={<span className="text-destructive">Удалить аккаунт</span>}
-          description="Профиль, доски и доступ участников будут удалены. Сейчас это только макет: кнопка выключена, пока нет API."
-        />
-        <SettingsCardFooter className="shrink-0 justify-end">
+      <Card
+        tone="danger"
+        className="gap-5 p-5 shadow-none @md:flex-row @md:items-center @md:justify-between"
+      >
+        <div className="flex min-w-0 flex-col gap-1">
+          <CardTitle as="h2" className="text-destructive">
+            Удалить аккаунт
+          </CardTitle>
+          <CardDescription>
+            Профиль, доски и доступ участников будут удалены. Сейчас это только макет: кнопка
+            выключена, пока нет API.
+          </CardDescription>
+        </div>
+        <div className="flex shrink-0 items-center justify-end gap-3">
           <Button type="button" variant="destructive" disabled>
             Удалить аккаунт
           </Button>
-        </SettingsCardFooter>
-      </SettingsCard>
+        </div>
+      </Card>
     </section>
   );
 }

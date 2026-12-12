@@ -5,6 +5,8 @@ import { cn } from "cn";
 import { AlertTriangle, CheckCircle2, Info, Loader2, X, XCircle } from "lucide-react";
 import type { ComponentProps, ReactNode } from "react";
 
+import { typographyVariants } from "../typography/Typography";
+
 type ToastType = "info" | "success" | "warning" | "error";
 
 const toastTypeConfig: Record<ToastType | "loading", { icon: ReactNode; iconClass: string }> = {
@@ -62,12 +64,22 @@ function ToastList() {
               <span className={cn("mt-0.5 shrink-0", iconClass)}>{icon}</span>
               <Primitive.Content className="flex min-w-0 flex-1 flex-col gap-0.5">
                 {toast.title ? (
-                  <Primitive.Title className="text-sm font-medium text-foreground">
+                  <Primitive.Title
+                    className={cn(
+                      typographyVariants({ variant: "body-medium" }),
+                      "text-foreground",
+                    )}
+                  >
                     {toast.title}
                   </Primitive.Title>
                 ) : null}
                 {toast.description ? (
-                  <Primitive.Description className="text-xs text-muted-foreground">
+                  <Primitive.Description
+                    className={cn(
+                      typographyVariants({ variant: "caption" }),
+                      "text-muted-foreground",
+                    )}
+                  >
                     {toast.description}
                   </Primitive.Description>
                 ) : null}

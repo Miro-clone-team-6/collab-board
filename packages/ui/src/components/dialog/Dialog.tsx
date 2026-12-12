@@ -6,6 +6,7 @@ import { X } from "lucide-react";
 import type { ComponentProps } from "react";
 
 import { Button } from "../button/Button";
+import { typographyVariants } from "../typography/Typography";
 
 const Dialog = Primitive.Root;
 const DialogTrigger = Primitive.Trigger;
@@ -78,10 +79,7 @@ function DialogTitle({
   return (
     <Primitive.Title
       data-slot="dialog-title"
-      className={cn(
-        "font-heading text-xl font-bold leading-snug tracking-tight text-foreground",
-        className,
-      )}
+      className={cn(typographyVariants({ variant: "h3" }), "text-foreground", className)}
       {...props}
     />
   );
@@ -96,7 +94,7 @@ function DialogDescription({
   return (
     <Primitive.Description
       data-slot="dialog-description"
-      className={cn("text-sm text-muted-foreground", className)}
+      className={cn(typographyVariants({ variant: "body" }), "text-muted-foreground", className)}
       {...props}
     />
   );

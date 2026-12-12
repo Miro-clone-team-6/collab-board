@@ -10,12 +10,12 @@ import {
   Field,
   Input,
   Textarea,
+  Typography,
 } from "@packages/ui/components";
 import { AtSign, Check, Mail, Upload, UserRound } from "lucide-react";
 import { useRef } from "react";
 
 import { BIO_LIMIT, type ProfileDraft } from "../model/draft";
-import { SettingsCardFooter, SettingsCardHeader } from "./SettingsCard";
 
 const MAX_PHOTO_BYTES = 5 * 1024 * 1024;
 
@@ -77,15 +77,20 @@ export function ProfileForm({
         onSave();
       }}
     >
-      <SettingsCardHeader
-        title="Публичный профиль"
-        description="Имя и описание видны на курсорах и карточках доски."
-      >
+      <div className="flex items-start justify-between gap-4">
+        <div className="flex min-w-0 flex-col gap-1">
+          <Typography as="h2" variant="h3">
+            Публичный профиль
+          </Typography>
+          <Typography variant="body" className="text-muted-foreground">
+            Имя и описание видны на курсорах и карточках доски.
+          </Typography>
+        </div>
         <Badge variant="secondary" className="shrink-0 gap-1.5">
           <span aria-hidden="true" className="size-1.5 rounded-full bg-success" />
           На доске
         </Badge>
-      </SettingsCardHeader>
+      </div>
 
       <div className="flex flex-col items-start gap-4 rounded-xl border bg-card p-4 @sm:flex-row @sm:items-center">
         <Avatar size="xl" className="bg-sticky-blue after:border-transparent">
@@ -205,7 +210,7 @@ export function ProfileForm({
 
       <CanvasPreview name={value.displayName || value.fullName} />
 
-      <SettingsCardFooter className="flex-wrap">
+      <div className="flex flex-wrap items-center gap-3">
         <Button type="submit" disabled={!dirty || value.fullName.trim().length === 0}>
           <Check />
           Сохранить
@@ -220,7 +225,7 @@ export function ProfileForm({
         >
           Сбросить
         </Button>
-      </SettingsCardFooter>
+      </div>
     </form>
   );
 }
