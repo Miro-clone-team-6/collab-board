@@ -50,27 +50,33 @@ function TagInput({
     onValueChange?.(next);
   }
 
-  function addCandidates(rawItems: string[]) {
-    if (disabled) return;
+  function addCandidates(rawItems: string[]): { added: number; rejected: string[] } {
+    if (disabled) return { added: 0, rejected: rawItems };
     const next = [...tags];
-    let changed = false;
+    const rejected: string[] = [];
+    let added = 0;
 
     for (const rawItem of rawItems) {
       const candidate = rawItem.trim();
       if (!candidate) continue;
-      if (maxTags !== undefined && next.length >= maxTags) break;
+      if (maxTags !== undefined && next.length >= maxTags) {
+        rejected.push(candidate);
+        continue;
+      }
       if (!allowDuplicates && next.includes(candidate)) continue;
       if (validate && !validate(candidate)) {
         onInvalidTag?.(candidate);
+        rejected.push(candidate);
         continue;
       }
       next.push(candidate);
-      changed = true;
+      added += 1;
     }
 
-    if (changed) {
+    if (added > 0) {
       commit(next);
     }
+    return { added, rejected };
   }
 
   function removeAt(index: number) {
@@ -78,13 +84,18 @@ function TagInput({
     commit(tags.filter((_, currentIndex) => currentIndex !== index));
   }
 
+  function commitDraft() {
+    if (!draft.trim()) return;
+    const { rejected } = addCandidates([draft]);
+    if (rejected.length === 0) {
+      setDraft("");
+    }
+  }
+
   function handleKeyDown(event: KeyboardEvent<HTMLInputElement>) {
     if (event.key === "Enter" || event.key === ",") {
       event.preventDefault();
-      if (draft.trim()) {
-        addCandidates([draft]);
-        setDraft("");
-      }
+      commitDraft();
       return;
     }
 
@@ -95,22 +106,30 @@ function TagInput({
   }
 
   function handlePaste(event: ClipboardEvent<HTMLInputElement>) {
+    if (disabled || atLimit) {
+      event.preventDefault();
+      return;
+    }
+
     const pasted = event.clipboardData.getData("text");
     if (!/[,;\n\r\t]/.test(pasted)) return;
 
     event.preventDefault();
-    const parts = pasted.split(/[,;\n\r\t]+/);
-    addCandidates(parts);
-    setDraft("");
+    const start = event.currentTarget.selectionStart ?? draft.length;
+    const end = event.currentTarget.selectionEnd ?? draft.length;
+    const combined = `${draft.slice(0, start)}${pasted}${draft.slice(end)}`;
+    const parts = combined.split(/[,;\n\r\t]+/);
+    const { rejected } = addCandidates(parts);
+    setDraft(rejected.join(", "));
   }
 
   return (
     <div
       data-slot="tag-input"
       data-disabled={disabled ? "true" : undefined}
-      aria-invalid={invalid || undefined}
+      data-invalid={invalid ? "true" : undefined}
       className={cn(
-        "flex min-h-11 w-full flex-wrap items-center gap-1.5 rounded-lg border border-input bg-card px-2.5 py-1.5 text-sm transition-colors hover:border-border-hover focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/50 aria-invalid:border-destructive aria-invalid:ring-3 aria-invalid:ring-destructive/20 data-[disabled=true]:pointer-events-none data-[disabled=true]:opacity-50",
+        "flex min-h-11 w-full flex-wrap items-center gap-1.5 rounded-lg border border-input bg-card px-2.5 py-1.5 text-sm transition-colors hover:border-border-hover focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/50 data-[disabled=true]:pointer-events-none data-[disabled=true]:opacity-50 data-[invalid=true]:border-destructive data-[invalid=true]:ring-3 data-[invalid=true]:ring-destructive/20",
         className,
       )}
     >
@@ -128,18 +147,18 @@ function TagInput({
         id={id}
         type="text"
         value={draft}
-        disabled={disabled || atLimit}
+        disabled={disabled}
+        readOnly={atLimit}
+        aria-invalid={invalid || undefined}
         placeholder={tags.length === 0 ? placeholder : undefined}
         aria-label={ariaLabel}
-        onChange={(event) => setDraft(event.target.value)}
+        onChange={(event) => {
+          if (atLimit) return;
+          setDraft(event.target.value);
+        }}
         onKeyDown={handleKeyDown}
         onPaste={handlePaste}
-        onBlur={() => {
-          if (draft.trim()) {
-            addCandidates([draft]);
-            setDraft("");
-          }
-        }}
+        onBlur={commitDraft}
         className="min-w-28 flex-1 bg-transparent py-0.5 text-sm text-foreground outline-none placeholder:text-muted-foreground disabled:cursor-not-allowed"
       />
     </div>

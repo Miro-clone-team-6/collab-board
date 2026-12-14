@@ -31,6 +31,15 @@ export const Default: Story = {
         showValue
         formatValue={(v) => `${v}px`}
       />
+      <Slider
+        defaultValue={[20, 80]}
+        min={0}
+        max={100}
+        label="Диапазон масштаба"
+        showValue
+        formatValue={(v) => `${v}%`}
+        getAriaLabel={(index) => (index === 0 ? "Минимальный масштаб" : "Максимальный масштаб")}
+      />
     </div>
   ),
 };

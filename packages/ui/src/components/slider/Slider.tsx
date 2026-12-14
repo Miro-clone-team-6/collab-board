@@ -14,6 +14,8 @@ type SliderProps<Value extends number | readonly number[] = number | readonly nu
   label?: string | undefined;
   showValue?: boolean | undefined;
   formatValue?: ((value: number) => string) | undefined;
+  getAriaLabel?: ((index: number) => string) | undefined;
+  getAriaValueText?: ((formattedValue: string, value: number, index: number) => string) | undefined;
 };
 
 function Slider<Value extends number | readonly number[] = number | readonly number[]>({
@@ -21,18 +23,27 @@ function Slider<Value extends number | readonly number[] = number | readonly num
   label,
   showValue = false,
   formatValue,
+  getAriaLabel,
+  getAriaValueText,
   value,
   defaultValue,
+  "aria-label": ariaLabel,
   ...props
 }: SliderProps<Value>) {
   const current = value ?? defaultValue;
   const thumbCount = Array.isArray(current) ? current.length : 1;
+  const resolvedGetAriaLabel =
+    getAriaLabel ??
+    (!label && ariaLabel
+      ? (index: number) => (thumbCount > 1 ? `${ariaLabel} (${index + 1})` : ariaLabel)
+      : undefined);
 
   return (
     <Primitive.Root
       data-slot="slider"
       value={value}
       defaultValue={defaultValue}
+      aria-label={ariaLabel}
       className={cn("flex w-full flex-col gap-2 data-disabled:opacity-50", className)}
       {...props}
     >
@@ -74,6 +85,8 @@ function Slider<Value extends number | readonly number[] = number | readonly num
             <Primitive.Thumb
               key={index}
               index={index}
+              getAriaLabel={resolvedGetAriaLabel}
+              getAriaValueText={getAriaValueText}
               data-slot="slider-thumb"
               className="size-4 cursor-pointer rounded-full border-2 border-primary bg-card shadow-sm outline-none transition-transform duration-150 hover:scale-110 focus-visible:ring-3 focus-visible:ring-ring/50 data-dragging:scale-110"
             />

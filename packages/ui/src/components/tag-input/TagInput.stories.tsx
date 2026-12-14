@@ -25,7 +25,7 @@ export const CollaboratorEmails: Story = {
             setEmails(next);
             setError(null);
           }}
-          validate={(tag) => tag.includes("@")}
+          validate={(tag) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(tag)}
           onInvalidTag={(tag) => setError(`«${tag}» не похоже на email`)}
           invalid={error !== null}
           placeholder="Введите email и нажмите Enter…"

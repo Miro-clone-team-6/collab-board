@@ -59,6 +59,25 @@ function OtpInput({
     inputRefs.current[clamped]?.select();
   }
 
+  function applyDigits(index: number, rawDigits: string) {
+    const digits = rawDigits.replace(/\D/g, "");
+    if (!digits) return;
+
+    if (digits.length >= length) {
+      commit(digits.slice(0, length));
+      focusSlot(length - 1);
+      return;
+    }
+
+    const startIndex = Math.min(index, currentValue.length);
+    const next = [...chars];
+    for (let offset = 0; offset < digits.length && startIndex + offset < length; offset += 1) {
+      next[startIndex + offset] = digits[offset] ?? "";
+    }
+    commit(next.join(""));
+    focusSlot(Math.min(startIndex + digits.length, length - 1));
+  }
+
   function handleChange(index: number, raw: string) {
     const digits = raw.replace(/\D/g, "");
     if (!digits) {
@@ -68,12 +87,7 @@ function OtpInput({
       return;
     }
 
-    const next = [...chars];
-    for (let offset = 0; offset < digits.length && index + offset < length; offset += 1) {
-      next[index + offset] = digits[offset] ?? "";
-    }
-    commit(next.join(""));
-    focusSlot(Math.min(index + digits.length, length - 1));
+    applyDigits(index, digits);
   }
 
   function handleKeyDown(index: number, event: KeyboardEvent<HTMLInputElement>) {
@@ -107,15 +121,7 @@ function OtpInput({
 
   function handlePaste(index: number, event: ClipboardEvent<HTMLInputElement>) {
     event.preventDefault();
-    const pasted = event.clipboardData.getData("text").replace(/\D/g, "");
-    if (!pasted) return;
-
-    const next = [...chars];
-    for (let offset = 0; offset < pasted.length && index + offset < length; offset += 1) {
-      next[index + offset] = pasted[offset] ?? "";
-    }
-    commit(next.join(""));
-    focusSlot(Math.min(index + pasted.length, length - 1));
+    applyDigits(index, event.clipboardData.getData("text"));
   }
 
   return (
