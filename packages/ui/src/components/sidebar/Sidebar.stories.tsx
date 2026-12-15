@@ -23,7 +23,6 @@ import {
   SidebarGroupLabel,
   SidebarHeader,
   SidebarItem,
-  SidebarPromo,
 } from "./Sidebar";
 
 const meta = {
@@ -90,7 +89,7 @@ export const Boards: Story = {
           </SidebarGroup>
         </SidebarContent>
         <SidebarFooter>
-          <SidebarPromo>
+          <div className="rounded-xl bg-generation-subtle px-3 py-3 text-sm text-foreground">
             <p className="flex items-center gap-1.5 font-medium">
               <Sparkles className="size-4 text-generation" />
               CollabBoard AI
@@ -98,7 +97,7 @@ export const Boards: Story = {
             <p className="mt-1 text-xs text-muted-foreground">
               Generate mindmaps, diagrams, and auto-layouts instantly.
             </p>
-          </SidebarPromo>
+          </div>
         </SidebarFooter>
       </Sidebar>
     </div>
@@ -132,13 +131,13 @@ export const SettingsNav: Story = {
           </SidebarGroup>
         </SidebarContent>
         <SidebarFooter>
-          <SidebarPromo className="bg-primary text-primary-foreground">
+          <div className="rounded-xl bg-primary px-3 py-3 text-sm text-primary-foreground">
             <p className="flex items-center gap-1.5 font-medium">
               <Sparkles className="size-4" />
               AI Pro Plan
             </p>
             <p className="mt-1 text-xs opacity-80">Active Sync</p>
-          </SidebarPromo>
+          </div>
         </SidebarFooter>
       </Sidebar>
     </div>

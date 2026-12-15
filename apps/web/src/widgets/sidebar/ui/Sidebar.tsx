@@ -8,7 +8,6 @@ import {
   SidebarGroupLabel,
   SidebarHeader,
   SidebarItem,
-  SidebarPromo,
   Sidebar as SidebarRoot,
 } from "@packages/ui/components";
 import {
@@ -25,6 +24,7 @@ import {
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { CreateBoardButton } from "@/features/create-board";
+import { PromoCard } from "@/shared/ui/promo-card/PromoCard";
 
 /** Постоянное меню слева. На узком экране вместо него `MobileSidebar`. */
 export function Sidebar() {
@@ -84,7 +84,7 @@ export function SidebarPanel({ className }: { className?: string }) {
         </SidebarGroup>
       </SidebarContent>
       <SidebarFooter>
-        <SidebarPromo>
+        <PromoCard>
           <p className="flex items-center gap-1.5 font-medium">
             <Sparkles className="size-4 text-generation" />
             CollabBoard AI
@@ -92,7 +92,7 @@ export function SidebarPanel({ className }: { className?: string }) {
           <p className="mt-1 text-xs text-muted-foreground">
             Черновики схем и стикеров по описанию появятся позже.
           </p>
-        </SidebarPromo>
+        </PromoCard>
       </SidebarFooter>
     </SidebarRoot>
   );

@@ -1,15 +1,15 @@
 "use client";
 
-import { SettingsNav, SettingsNavItem } from "@packages/ui/components";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { SettingsNav, SettingsNavItem } from "@/shared/ui/settings-nav/SettingsNav";
 import { NAVIGATION_ITEMS } from "../model/constants/navigation-items";
 
 export function NotificationSettingsNav() {
   const pathname = usePathname();
 
   return (
-    <SettingsNav orientation="horizontal">
+    <SettingsNav orientation="horizontal" aria-label="Settings">
       {NAVIGATION_ITEMS.map(({ id, label, icon: Icon, href }) => {
         const active = href !== null && pathname === href;
 

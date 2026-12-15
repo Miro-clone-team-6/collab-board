@@ -21,10 +21,16 @@
 
 # Local tool settings and credentials
 **/.agents/
+**/.claude/
 **/.codex/
 **/.aws/
-**/.specify/
 **/.cursor/
+# Local Spec Kit per-developer integration state (shared .specify/ files are tracked)
+/.specify/init-options.json
+/.specify/integration.json
+/.specify/integrations/*.manifest.json
+!/.specify/integrations/speckit.manifest.json
+**/__pycache__/
 **/.vscode/*
 # Общие настройки редактора для проекта: язык Tailwind для CSS и рекомендуемые расширения.
 !/.vscode/settings.json

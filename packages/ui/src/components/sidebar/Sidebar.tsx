@@ -14,10 +14,7 @@ function Sidebar({ className, ...props }: ComponentProps<"aside">) {
   return (
     <aside
       data-slot="sidebar"
-      className={cn(
-        "flex h-full w-60 shrink-0 flex-col border-r bg-background px-3 py-4",
-        className,
-      )}
+      className={cn("flex h-full w-60 shrink-0 flex-col border-r bg-card px-3 py-4", className)}
       {...props}
     />
   );
@@ -152,16 +149,6 @@ function SidebarItem({
   );
 }
 
-function SidebarPromo({ className, ...props }: ComponentProps<"div">) {
-  return (
-    <div
-      data-slot="sidebar-promo"
-      className={cn("rounded-xl bg-generation-subtle px-3 py-3 text-sm text-foreground", className)}
-      {...props}
-    />
-  );
-}
-
 export {
   Sidebar,
   SidebarBrand,
@@ -171,6 +158,5 @@ export {
   SidebarGroupLabel,
   SidebarHeader,
   SidebarItem,
-  SidebarPromo,
 };
 export type { SidebarItemProps };

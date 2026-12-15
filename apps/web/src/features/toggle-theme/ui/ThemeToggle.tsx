@@ -11,7 +11,7 @@ export function ThemeToggle() {
 
   // Тема известна только на клиенте: до монтирования рисуем заглушку того же размера.
   if (!isMounted) {
-    return <span className="inline-block size-8" />;
+    return <span className="inline-block size-9" />;
   }
 
   const isDark = resolvedTheme === "dark";
