@@ -4,7 +4,7 @@ import { buttonVariants, Typography } from "@packages/ui/components";
 import { useQuery } from "@tanstack/react-query";
 import Link from "next/link";
 import { getBoards } from "@/entities/board";
-import { getCurrentUser } from "@/entities/user";
+import { meQueryOptions } from "@/entities/user";
 import { getHealth } from "@/shared/api/get-health";
 import { BoardList } from "@/widgets/board-list";
 import { Navbar } from "@/widgets/navbar";
@@ -15,7 +15,7 @@ export function HomePage() {
     queryKey: ["health"],
     queryFn: ({ signal }) => getHealth(signal),
   });
-  const user = getCurrentUser();
+  const { data: user, isPending: isUserPending } = useQuery(meQueryOptions);
   const recentBoards = getBoards().slice(0, 2);
 
   return (
@@ -26,7 +26,7 @@ export function HomePage() {
         <main className="mx-auto flex w-full max-w-5xl flex-1 flex-col gap-8 p-4 sm:p-6">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <Typography as="h1" variant="h1">
-              Привет, {user.name}
+              {isUserPending ? "Загрузка…" : user ? `Привет, ${user.name}` : "Привет"}
             </Typography>
             <Link href="/board" className={buttonVariants()}>
               Открыть редактор
