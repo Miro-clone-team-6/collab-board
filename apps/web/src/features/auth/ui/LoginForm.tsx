@@ -1,39 +1,38 @@
 "use client";
 
 import { Button, Field, Input, PasswordInput } from "@packages/ui/components";
-import type { Route } from "next";
+import { useQuery } from "@tanstack/react-query";
 import Link from "next/link";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useRouter } from "next/navigation";
 import { type FormEvent, useEffect, useRef, useState } from "react";
 
-import type { AuthFailure } from "@/shared/api/auth-error";
+import { meQueryOptions } from "@/entities/user";
 
-import { hasFieldErrors, loginFieldErrors } from "../model/field-errors";
-import { safeNextPath } from "../model/safe-next-path";
+import {
+  type AuthFormError,
+  authFormError,
+  hasFieldErrors,
+  loginFieldErrors,
+} from "../model/field-errors";
+import { useLogin } from "../model/use-login";
 import { AuthAlternatives } from "./AuthAlternatives";
 import { AuthLoading } from "./AuthLoading";
-import { useAuth } from "./AuthProvider";
 import { AuthScreen } from "./AuthScreen";
 
 export function LoginForm() {
-  const { status, login } = useAuth();
+  const me = useQuery(meQueryOptions);
+  const login = useLogin();
   const router = useRouter();
-  const search = useSearchParams();
-  const next = safeNextPath(search.get("next")) as Route;
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [error, setError] = useState<AuthFailure>({ form: null, fields: {} });
-  const [pending, setPending] = useState(false);
+  const [error, setError] = useState<AuthFormError>({ form: null, fields: {} });
   const submitting = useRef(false);
-  const registerHref = (
-    next === "/" ? "/register" : `/register?next=${encodeURIComponent(next)}`
-  ) as Route;
 
   useEffect(() => {
-    if (status === "authenticated") router.replace(next);
-  }, [next, router, status]);
+    if (me.data) router.replace("/");
+  }, [me.data, router]);
 
-  if (status !== "anonymous") return <AuthLoading />;
+  if (me.isPending || me.data) return <AuthLoading />;
 
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -46,13 +45,13 @@ export function LoginForm() {
     }
 
     submitting.current = true;
-    setPending(true);
     try {
-      const result = await login({ email, password });
-      if (!result.ok) setError(result.error);
+      await login.mutateAsync({ email, password });
+      router.replace("/");
+    } catch (caught) {
+      setError(authFormError(caught, "login"));
     } finally {
       submitting.current = false;
-      setPending(false);
     }
   }
 
@@ -82,7 +81,7 @@ export function LoginForm() {
             className="h-10"
             value={email}
             aria-invalid={Boolean(error.fields.email)}
-            disabled={pending}
+            disabled={login.isPending}
             onChange={(event) => setEmail(event.target.value)}
           />
           <FieldError message={error.fields.email} />
@@ -111,7 +110,7 @@ export function LoginForm() {
             hideLabel="Скрыть пароль"
             value={password}
             aria-invalid={Boolean(error.fields.password)}
-            disabled={pending}
+            disabled={login.isPending}
             onChange={(event) => setPassword(event.target.value)}
           />
           <FieldError message={error.fields.password} />
@@ -128,15 +127,15 @@ export function LoginForm() {
           Запомнить меня
         </button>
 
-        <Button type="submit" className="h-10 w-full" loading={pending}>
+        <Button type="submit" className="h-10 w-full" loading={login.isPending}>
           Войти
         </Button>
 
-        <AuthAlternatives onUnavailable={(form) => setError({ form, fields: error.fields })} />
+        <AuthAlternatives />
 
         <p className="text-center text-sm text-muted-foreground">
           Нет аккаунта?{" "}
-          <Link href={registerHref} className="font-medium text-primary hover:underline">
+          <Link href="/register" className="font-medium text-primary hover:underline">
             Зарегистрироваться
           </Link>
         </p>

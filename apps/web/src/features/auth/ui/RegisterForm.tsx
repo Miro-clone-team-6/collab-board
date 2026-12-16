@@ -1,38 +1,39 @@
 "use client";
 
 import { Button, Field, Input, PasswordInput } from "@packages/ui/components";
-import type { Route } from "next";
+import { useQuery } from "@tanstack/react-query";
 import Link from "next/link";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useRouter } from "next/navigation";
 import { type FormEvent, useEffect, useRef, useState } from "react";
 
-import type { AuthFailure } from "@/shared/api/auth-error";
+import { meQueryOptions } from "@/entities/user";
 
-import { hasFieldErrors, registerFieldErrors } from "../model/field-errors";
-import { safeNextPath } from "../model/safe-next-path";
+import {
+  type AuthFormError,
+  authFormError,
+  hasFieldErrors,
+  registerFieldErrors,
+} from "../model/field-errors";
+import { useRegister } from "../model/use-register";
 import { AuthAlternatives } from "./AuthAlternatives";
 import { AuthLoading } from "./AuthLoading";
-import { useAuth } from "./AuthProvider";
 import { AuthScreen } from "./AuthScreen";
 
 export function RegisterForm() {
-  const { status, register } = useAuth();
+  const me = useQuery(meQueryOptions);
+  const register = useRegister();
   const router = useRouter();
-  const search = useSearchParams();
-  const next = safeNextPath(search.get("next")) as Route;
-  const loginHref = (next === "/" ? "/login" : `/login?next=${encodeURIComponent(next)}`) as Route;
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [error, setError] = useState<AuthFailure>({ form: null, fields: {} });
-  const [pending, setPending] = useState(false);
+  const [error, setError] = useState<AuthFormError>({ form: null, fields: {} });
   const submitting = useRef(false);
 
   useEffect(() => {
-    if (status === "authenticated") router.replace(next);
-  }, [next, router, status]);
+    if (me.data) router.replace("/");
+  }, [me.data, router]);
 
-  if (status !== "anonymous") return <AuthLoading />;
+  if (me.isPending || me.data) return <AuthLoading />;
 
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -45,13 +46,13 @@ export function RegisterForm() {
     }
 
     submitting.current = true;
-    setPending(true);
     try {
-      const result = await register({ name, email, password });
-      if (!result.ok) setError(result.error);
+      await register.mutateAsync({ name, email, password });
+      router.replace("/");
+    } catch (caught) {
+      setError(authFormError(caught, "register"));
     } finally {
       submitting.current = false;
-      setPending(false);
     }
   }
 
@@ -82,7 +83,7 @@ export function RegisterForm() {
             className="h-10"
             value={name}
             aria-invalid={Boolean(error.fields.name)}
-            disabled={pending}
+            disabled={register.isPending}
             onChange={(event) => setName(event.target.value)}
           />
           <FieldError message={error.fields.name} />
@@ -97,7 +98,7 @@ export function RegisterForm() {
             className="h-10"
             value={email}
             aria-invalid={Boolean(error.fields.email)}
-            disabled={pending}
+            disabled={register.isPending}
             onChange={(event) => setEmail(event.target.value)}
           />
           <FieldError message={error.fields.email} />
@@ -112,21 +113,21 @@ export function RegisterForm() {
             hideLabel="Скрыть пароль"
             value={password}
             aria-invalid={Boolean(error.fields.password)}
-            disabled={pending}
+            disabled={register.isPending}
             onChange={(event) => setPassword(event.target.value)}
           />
           <FieldError message={error.fields.password} />
         </Field>
 
-        <Button type="submit" className="h-10 w-full" loading={pending}>
+        <Button type="submit" className="h-10 w-full" loading={register.isPending}>
           Создать аккаунт
         </Button>
 
-        <AuthAlternatives onUnavailable={(form) => setError({ form, fields: error.fields })} />
+        <AuthAlternatives />
 
         <p className="text-center text-sm text-muted-foreground">
           Уже есть аккаунт?{" "}
-          <Link href={loginHref} className="font-medium text-primary hover:underline">
+          <Link href="/login" className="font-medium text-primary hover:underline">
             Войти
           </Link>
         </p>

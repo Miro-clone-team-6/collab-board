@@ -1,17 +1,18 @@
 "use client";
 
 import { Button, Input, NavbarActions, Navbar as NavbarRoot } from "@packages/ui/components";
+import { useQuery } from "@tanstack/react-query";
 import { Bell, CircleHelp, LogOut, Search } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { type ReactNode, useState } from "react";
-import { getCurrentUser, UserAvatar } from "@/entities/user";
-import { useAuth } from "@/features/auth";
+import { meQueryOptions, UserAvatar } from "@/entities/user";
+import { useLogout } from "@/features/auth";
 import { ThemeToggle } from "@/features/toggle-theme";
 
 /** `menu` стоит перед поиском: сюда страница передаёт кнопку мобильного меню. */
 export function Navbar({ menu }: { menu?: ReactNode }) {
-  const user = getCurrentUser();
-  const { logout } = useAuth();
+  const { data: user } = useQuery(meQueryOptions);
+  const logout = useLogout();
   const router = useRouter();
   const [logoutError, setLogoutError] = useState<string | null>(null);
 
@@ -35,7 +36,7 @@ export function Navbar({ menu }: { menu?: ReactNode }) {
             <CircleHelp className="size-4" />
           </Button>
           <ThemeToggle />
-          <UserAvatar user={user} />
+          {user ? <UserAvatar user={user} /> : null}
           <Button
             variant="ghost"
             size="icon"
@@ -43,13 +44,14 @@ export function Navbar({ menu }: { menu?: ReactNode }) {
             aria-invalid={logoutError ? true : undefined}
             onClick={() => {
               setLogoutError(null);
-              void logout().then((ended) => {
-                if (ended) {
+              void logout.mutateAsync().then(
+                () => {
                   router.replace("/login");
-                  return;
-                }
-                setLogoutError("Не удалось выйти. Сессия сохранена, попробуйте снова.");
-              });
+                },
+                () => {
+                  setLogoutError("Не удалось выйти. Сессия сохранена, попробуйте снова.");
+                },
+              );
             }}
           >
             <LogOut className="size-4" />

@@ -2,7 +2,7 @@
 
 import { Button } from "@packages/ui/components";
 
-export function AuthAlternatives({ onUnavailable }: { onUnavailable: (message: string) => void }) {
+export function AuthAlternatives() {
   return (
     <div className="flex flex-col gap-3">
       <div className="flex items-center gap-3 text-xs text-muted-foreground">
@@ -10,20 +10,10 @@ export function AuthAlternatives({ onUnavailable }: { onUnavailable: (message: s
         или
         <span className="h-px flex-1 bg-border" />
       </div>
-      <Button
-        type="button"
-        variant="outline"
-        className="h-10 w-full"
-        onClick={() => onUnavailable("Вход через Google пока недоступен.")}
-      >
+      <Button type="button" variant="outline" className="h-10 w-full" disabled>
         Войти через Google
       </Button>
-      <Button
-        type="button"
-        variant="outline"
-        className="h-10 w-full"
-        onClick={() => onUnavailable("Вход через GitHub пока недоступен.")}
-      >
+      <Button type="button" variant="outline" className="h-10 w-full" disabled>
         Войти через GitHub
       </Button>
     </div>

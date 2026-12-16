@@ -31,12 +31,10 @@ const hooks = registerHooks({
 const { clearAccessToken, getAccessToken, setAccessToken } = await import(
   "../src/shared/api/access-token.ts"
 );
-const { authFailureFromStatus } = await import("../src/shared/api/auth-error.ts");
 const { refreshAccessToken } = await import("../src/shared/api/refresh-session.ts");
 const { loginFieldErrors, registerFieldErrors } = await import(
   "../src/features/auth/model/field-errors.ts"
 );
-const { safeNextPath } = await import("../src/features/auth/model/safe-next-path.ts");
 hooks.deregister();
 
 test("concurrent refresh calls share one request", async () => {
@@ -70,26 +68,6 @@ test("failed refresh drops the access token", async () => {
   assert.equal(getAccessToken(), null);
 });
 
-test("auth failures explain 401, 409 and 429", () => {
-  assert.equal(authFailureFromStatus(401, null).form, "Неверная почта или пароль.");
-  assert.equal(authFailureFromStatus(409, null).form, "Эта почта уже зарегистрирована.");
-  assert.equal(
-    authFailureFromStatus(429, null).form,
-    "Слишком много попыток. Повторите через минуту.",
-  );
-});
-
-test("validation errors are attached to the named fields", () => {
-  const failure = authFailureFromStatus(
-    400,
-    { errors: [{ path: ["password"], message: "Too small" }] },
-    "register",
-  );
-
-  assert.equal(failure.form, null);
-  assert.equal(failure.fields.password, "От 8 до 128 символов.");
-});
-
 test("login and register reject fields before a request", () => {
   assert.equal(
     loginFieldErrors({ email: "not-an-email", password: "" }).email,
@@ -104,16 +82,4 @@ test("login and register reject fields before a request", () => {
     "От 8 до 128 символов.",
   );
   assert.deepEqual(loginFieldErrors({ email: "ada@example.com", password: "secret" }), {});
-});
-
-test("next path stays on this site", () => {
-  assert.equal(safeNextPath("/boards"), "/boards");
-  assert.equal(safeNextPath("/boards?tab=1#list"), "/boards?tab=1#list");
-  assert.equal(safeNextPath("https://evil.example"), "/");
-  assert.equal(safeNextPath("//evil.example"), "/");
-  assert.equal(safeNextPath("/\\evil.example"), "/");
-  assert.equal(safeNextPath("/\t/evil.example"), "/");
-  assert.equal(safeNextPath("/\n/evil.example"), "/");
-  assert.equal(safeNextPath("/\r/evil.example"), "/");
-  assert.equal(safeNextPath(null), "/");
 });

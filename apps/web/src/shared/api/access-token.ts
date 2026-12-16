@@ -1,14 +1,22 @@
-let accessToken: string | null = null;
+import { createStore } from "zustand/vanilla";
+
+type AccessTokenState = {
+  accessToken: string | null;
+};
+
+const accessTokenStore = createStore<AccessTokenState>(() => ({
+  accessToken: null,
+}));
 
 /** Access-токен живёт только в памяти вкладки: после перезагрузки его нет. */
 export function getAccessToken(): string | null {
-  return accessToken;
+  return accessTokenStore.getState().accessToken;
 }
 
 export function setAccessToken(token: string): void {
-  accessToken = token;
+  accessTokenStore.setState({ accessToken: token });
 }
 
 export function clearAccessToken(): void {
-  accessToken = null;
+  accessTokenStore.setState({ accessToken: null });
 }

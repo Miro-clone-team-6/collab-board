@@ -1,3 +1,4 @@
+export { type ErrorCode, ErrorCodeSchema } from "./auth/error-code";
 export { type LoginRequest, LoginRequestSchema } from "./auth/login";
 export { type RegisterRequest, RegisterRequestSchema } from "./auth/register";
 export { type SessionResponse, SessionResponseSchema } from "./auth/session";
