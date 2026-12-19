@@ -44,6 +44,23 @@
           "unsafeParameterDecoratorsEnabled": true
         }
       }
+    },
+    {
+      "includes": ["apps/web/src/**/*.{ts,tsx}", "!apps/web/src/**/api/**"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedGlobals": {
+              "level": "error",
+              "options": {
+                "deniedGlobals": {
+                  "fetch": "Запросы выполняются в shared/api или в сегменте api слайса (docs/review.md)."
+                }
+              }
+            }
+          }
+        }
+      }
     }
   ],
   "javascript": {
