@@ -21,7 +21,9 @@
 
 # Local tool settings and credentials
 **/.agents/
-**/.claude/
+**/.claude/*
+# Скиллы Claude Code общие для команды, остальное в .claude/ локальное.
+!/.claude/skills/
 **/.codex/
 **/.aws/
 **/.cursor/
