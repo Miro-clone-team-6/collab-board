@@ -1,7 +1,3 @@
----
-apply: always
----
-
 # Data and State
 
 ## Where state lives
@@ -16,7 +12,7 @@ apply: always
 Server data is not copied to `useState`, Context or Zustand.
 
 ## Requests
-- `fetch` only in `shared/api` and `api` segments (Biome blocks it elsewhere)
+- `fetch` only in `shared/api` and `api` segments
 - One shared client: base path, credentials, token, 401 refresh, error type
 - Responses are parsed with schemas from `packages/contracts`
 - API functions know nothing about React

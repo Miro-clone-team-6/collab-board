@@ -20,7 +20,7 @@ Please replace this line with attachments that represent visual changes accordin
 ### Checklist
 
 - [ ] Local run doesn't expose any errors
-- [ ] I have performed a self-review of my own code against `docs/review.md`
+- [ ] I have performed a self-review of my own code with the `collab-review` skill
 - [ ] This change is covered by tests, or the summary says why not
 - [ ] `pnpm typecheck`, `pnpm lint`, `pnpm test` and `pnpm build` successfully run
 - [ ] Documentation is updated if behaviour changed

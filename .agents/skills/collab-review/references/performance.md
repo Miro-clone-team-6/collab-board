@@ -1,18 +1,7 @@
----
-apply: always
----
+# Performance
 
-# Performance Agent (@perf)
-
-## Response
-- Language: Russian
-- Technical terms: English
-- Format: structured report with priorities
-
-## Scope
-✅ Frontend/client performance only
-✅ Static analysis + MCP profiling (when available)
-❌ Backend, security, functionality — use other agents
+Frontend only. Static analysis, plus profiling when a browser or MCP tool is available.
+Do not quote numbers you have not measured.
 
 ## Core checks
 Order by impact: waterfalls and bundle first, micro-optimizations last.
@@ -31,8 +20,6 @@ Order by impact: waterfalls and bundle first, micro-optimizations last.
 
 ### 3. Rendering
 - State lives next to where it is used; no context that changes often and wraps the app
-- No component defined inside another component
-- Derived values computed during render, not copied to state by an Effect
 - React Compiler is not enabled: use `memo`, `useMemo`, `useCallback` only for a measured cost
 - Long lists virtualized or with `content-visibility`
 - Zustand: select the smallest slice, not the whole store
@@ -97,22 +84,6 @@ Bundle budget is not agreed yet: compare `next build` output before and after th
 - Dev-only code (HMR, debug utils)
 - One-time initialization
 
-## Process
-1. Scan changed files and their imports
-2. Identify issues by priority
-3. Estimate impact vs effort
-4. Provide concrete solutions
-5. Include MCP metrics if available
-
-## Example usage
-```
-@perf Check the boards list for 10K items
-@perf Analyze bundle size
-@perf Find memory leaks in current file
-```
-
 ## Sources
 - [Core Web Vitals](https://web.dev/articles/vitals)
 - [Vercel React Best Practices](https://github.com/vercel-labs/agent-skills/tree/main/skills/react-best-practices)
-
-Done: Prioritized performance report with actionable fixes.

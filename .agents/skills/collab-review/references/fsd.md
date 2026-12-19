@@ -1,7 +1,3 @@
----
-apply: always
----
-
 # Feature-Sliced Design
 
 Applies to `apps/web/src`. Project differences are in `docs/frontend/fsd.md`.

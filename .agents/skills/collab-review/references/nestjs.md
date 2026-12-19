@@ -1,7 +1,3 @@
----
-apply: always
----
-
 # NestJS and Prisma Guidelines
 
 Applies to `apps/api`. Structure: `docs/backend/backend-structure.md`,
@@ -35,9 +31,6 @@ errors: `docs/backend/error-handling.md`.
 - `select` only needed fields; lists are paginated
 - Related writes run in a transaction; uniqueness is enforced by the database
 - A schema change comes with a migration; add indexes for new query filters
-
-## Testing
-- Follow `docs/tests.md`; constraints and transactions are tested with a real database
 
 ## Sources
 - [NestJS documentation](https://docs.nestjs.com/)

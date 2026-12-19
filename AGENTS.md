@@ -38,8 +38,10 @@ pnpm lint:docs         # только ссылки в Markdown
 pnpm db:migrate        # prisma migrate dev
 ```
 
-Перед завершением задачи: `pnpm typecheck && pnpm lint`, затем проверить свой diff
-по [критериям ревью](docs/review.md).
+Перед завершением задачи: `pnpm typecheck && pnpm lint`.
+
+Любое ревью (свой diff перед завершением задачи, ветка, PR, файл, производительность фронтенда) —
+по скиллу [collab-review](.agents/skills/collab-review/SKILL.md).
 
 ## Документация
 

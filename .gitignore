@@ -20,10 +20,10 @@
 /docker-compose.override.yml
 
 # Local tool settings and credentials
-**/.agents/
-**/.claude/*
-# Скиллы Claude Code общие для команды, остальное в .claude/ локальное.
-!/.claude/skills/
+**/.agents/*
+# Скиллы общие для команды, остальное в .agents/ локальное.
+!/.agents/skills/
+**/.claude/
 **/.codex/
 **/.aws/
 **/.cursor/

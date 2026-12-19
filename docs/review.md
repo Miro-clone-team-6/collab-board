@@ -19,19 +19,3 @@
 Форматирование проверяет Biome. Работающую реализацию не переписываем ради
 предпочтений ревьюера. Результаты проверок указываются в
 [описании PR](pull-request.md#перед-ревью).
-
-## Правила по стеку
-
-Подробные чек-листы лежат в `.aiassistant/rules/`. Это обычный Markdown: по нему
-проверяет и человек, и любой AI-агент. Если правило расходится с документом из
-`docs/`, верен документ.
-
-| Тема | Файл |
-| --- | --- |
-| Порядок ревью и формат замечаний | [code-review.md](../.aiassistant/rules/code-review.md) |
-| Слои и public API | [fsd.md](../.aiassistant/rules/fsd.md) |
-| Компоненты, хуки, TypeScript | [react+ts.md](../.aiassistant/rules/react+ts.md) |
-| App Router | [next.md](../.aiassistant/rules/next.md) |
-| Запросы, состояние, ошибки | [data-and-state.md](../.aiassistant/rules/data-and-state.md) |
-| API и база данных | [nestjs.md](../.aiassistant/rules/nestjs.md) |
-| Производительность | [performance.md](../.aiassistant/rules/performance.md) |

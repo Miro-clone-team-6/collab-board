@@ -1,11 +1,4 @@
----
-apply: always
----
-
 # Next.js Guidelines
-
-You are an expert in TypeScript, React, Next.js App Router and scalable web application
-development. You write secure, maintainable and performant code.
 
 The project uses Next 16. Its API differs from older versions: read
 `apps/web/node_modules/next/dist/docs/` before using an API.
@@ -29,7 +22,6 @@ The project uses Next 16. Its API differs from older versions: read
 
 ## Data and errors
 - Fetch on the server when the data is needed for the first render and the server can get it
-- Client fetching goes through TanStack Query, see `data-and-state.md`
 - Expected errors (validation, failed request) are handled and shown to the user
 - Unexpected errors are caught by `error.tsx`
 
@@ -40,17 +32,9 @@ The project uses Next 16. Its API differs from older versions: read
 - Secrets stay on the server; only `NEXT_PUBLIC_*` reaches the browser
 - No untrusted URL in `redirect`, `router.push`, `router.replace`
 
-## Performance
-- Code-split heavy client modules with `next/dynamic`
-- `next/image` and `next/font` for images and fonts
-- Parallel requests instead of sequential
-
 ## SEO and accessibility
 - `metadata` / `generateMetadata` for page metadata
 - Semantic HTML; controls have accessible names; keyboard works
-
-## Testing
-- Follow `docs/tests.md`: test behaviour at the boundary, not implementation
 
 ## Sources
 - [Next.js production checklist](https://nextjs.org/docs/app/guides/production-checklist)
