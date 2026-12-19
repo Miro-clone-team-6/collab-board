@@ -10,6 +10,7 @@
     "start": "nest start",
     "typecheck": "tsc --noEmit",
     "test": "node --test --test-reporter=spec test/*.test.mjs",
+    "test:boards:postgres": "node --test --test-reporter=spec test/integration/boards.postgres.test.mjs",
     "db:generate": "prisma generate",
     "db:migrate:dev": "prisma migrate dev",
     "db:migrate:deploy": "prisma migrate deploy",
