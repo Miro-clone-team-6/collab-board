@@ -4,17 +4,19 @@ import { Button, Input, NavbarActions, Navbar as NavbarRoot } from "@packages/ui
 import { useQuery } from "@tanstack/react-query";
 import { Bell, CircleHelp, LogOut, Search } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { type ReactNode, useState } from "react";
+import type { ReactNode } from "react";
 import { meQueryOptions, UserAvatar } from "@/entities/user";
 import { useLogout } from "@/features/auth";
 import { ThemeToggle } from "@/features/toggle-theme";
+
+const LOGOUT_FAILED = "Не удалось выйти. Сессия сохранена, попробуйте снова.";
 
 /** `menu` стоит перед поиском: сюда страница передаёт кнопку мобильного меню. */
 export function Navbar({ menu }: { menu?: ReactNode }) {
   const { data: user } = useQuery(meQueryOptions);
   const logout = useLogout();
   const router = useRouter();
-  const [logoutError, setLogoutError] = useState<string | null>(null);
+  const logoutError = logout.isError ? logout.error.message.trim() || LOGOUT_FAILED : null;
 
   return (
     <>
@@ -42,16 +44,13 @@ export function Navbar({ menu }: { menu?: ReactNode }) {
             size="icon"
             aria-label="Выйти"
             aria-invalid={logoutError ? true : undefined}
+            loading={logout.isPending}
             onClick={() => {
-              setLogoutError(null);
-              void logout.mutateAsync().then(
-                () => {
+              logout.mutate(undefined, {
+                onSuccess: () => {
                   router.replace("/login");
                 },
-                () => {
-                  setLogoutError("Не удалось выйти. Сессия сохранена, попробуйте снова.");
-                },
-              );
+              });
             }}
           >
             <LogOut className="size-4" />

@@ -3,12 +3,11 @@ import { queryOptions } from "@tanstack/react-query";
 
 import { getAccessToken } from "@/shared/api/access-token";
 import { ApiError } from "@/shared/api/api-error";
-import { request } from "@/shared/api/request";
-
-import { refresh } from "./refresh";
+import { refreshSession } from "@/shared/api/refresh-session";
+import { authRequest } from "@/shared/api/request";
 
 export function me(signal?: AbortSignal): Promise<UserResponse> {
-  return request("/api/v1/auth/me", {
+  return authRequest("/api/v1/auth/me", {
     schema: UserResponseSchema,
     ...(signal ? { signal } : {}),
   });
@@ -20,14 +19,16 @@ export const meQueryOptions = queryOptions({
   staleTime: Infinity,
   queryFn: async ({ signal }) => {
     if (getAccessToken() === null) {
-      const refreshed = await refresh();
+      const refreshed = await refreshSession();
       if (!refreshed) return null;
     }
 
     try {
       return await me(signal);
     } catch (error) {
-      if (error instanceof ApiError && error.status === 401) return null;
+      if (error instanceof ApiError && error.status === 401 && getAccessToken() === null) {
+        return null;
+      }
       throw error;
     }
   },

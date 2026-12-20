@@ -1,11 +1,14 @@
 import { SessionResponseSchema } from "@packages/contracts";
 
 import { clearAccessToken, setAccessToken } from "./access-token";
+import { apiErrorFromNetwork } from "./api-error";
 
 type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
 
+type RefreshOutcome = "ok" | "denied" | "offline";
+
 export type RefreshSlot = {
-  pending: Promise<boolean> | null;
+  pending: Promise<RefreshOutcome> | null;
 };
 
 const slot: RefreshSlot = { pending: null };
@@ -13,15 +16,25 @@ const slot: RefreshSlot = { pending: null };
 /**
  * Один общий refresh на все параллельные 401 и на восстановление после перезагрузки.
  * Повторный вызов, пока первый ещё идёт, ждёт тот же запрос: refresh-токен одноразовый.
+ * HTTP-отказ чистит токен и возвращает false. Сеть бросает ошибку и токен не трогает.
  */
-export function refreshSession(): Promise<boolean> {
-  return refreshAccessToken(slot);
+export async function refreshSession(): Promise<boolean> {
+  const outcome = await refreshOutcome(slot);
+  if (outcome === "offline") throw apiErrorFromNetwork();
+  return outcome === "ok";
 }
 
 export function refreshAccessToken(
   shared: RefreshSlot,
   fetchImpl: FetchLike = fetch,
 ): Promise<boolean> {
+  return refreshOutcome(shared, fetchImpl).then((outcome) => outcome === "ok");
+}
+
+function refreshOutcome(
+  shared: RefreshSlot,
+  fetchImpl: FetchLike = fetch,
+): Promise<RefreshOutcome> {
   if (shared.pending) return shared.pending;
 
   const pending = exchange(fetchImpl).finally(() => {
@@ -31,7 +44,7 @@ export function refreshAccessToken(
   return pending;
 }
 
-async function exchange(fetchImpl: FetchLike): Promise<boolean> {
+async function exchange(fetchImpl: FetchLike): Promise<RefreshOutcome> {
   try {
     const response = await fetchImpl("/api/v1/auth/refresh", {
       method: "POST",
@@ -40,14 +53,13 @@ async function exchange(fetchImpl: FetchLike): Promise<boolean> {
 
     if (!response.ok) {
       clearAccessToken();
-      return false;
+      return "denied";
     }
 
     const session = SessionResponseSchema.parse(await response.json());
     setAccessToken(session.accessToken);
-    return true;
+    return "ok";
   } catch {
-    clearAccessToken();
-    return false;
+    return "offline";
   }
 }

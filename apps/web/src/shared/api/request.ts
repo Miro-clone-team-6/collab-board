@@ -1,13 +1,7 @@
 import { getAccessToken } from "./access-token";
 import { ApiError, apiErrorFromNetwork, apiErrorFromStatus } from "./api-error";
+import { httpErrorText } from "./api-error-text";
 import { refreshSession } from "./refresh-session";
-
-const NO_REFRESH = [
-  "/api/v1/auth/login",
-  "/api/v1/auth/register",
-  "/api/v1/auth/refresh",
-  "/api/v1/auth/logout",
-];
 
 export type ResponseSchema<T> = {
   safeParse(data: unknown): { success: true; data: T } | { success: false };
@@ -22,39 +16,61 @@ export type RequestOptions<T> = {
 };
 
 /**
- * Проверяет успешный JSON схемой, подставляет access-токен
- * и на 401 один раз обновляет сессию через общий refresh.
+ * Публичный запрос: cookie уходят, access-токен не подставляется,
+ * 401 не запускает refresh.
  */
-export async function request<T>(path: string, options: RequestOptions<T>): Promise<T> {
-  try {
-    let response = await fetch(path, withAuth(options));
+export async function publicRequest<T>(path: string, options: RequestOptions<T>): Promise<T> {
+  return send(path, options, toInit(options, false));
+}
 
-    if (response.status === 401 && !skipsRefresh(path)) {
+/**
+ * Защищённый запрос: подставляет access-токен и на 401 один раз
+ * обновляет сессию через общий refresh, затем повторяет запрос.
+ */
+export async function authRequest<T>(path: string, options: RequestOptions<T>): Promise<T> {
+  try {
+    let response = await fetch(path, toInit(options, true));
+
+    if (response.status === 401) {
       const refreshed = await refreshSession();
-      if (refreshed) response = await fetch(path, withAuth(options));
+      if (refreshed) response = await fetch(path, toInit(options, true));
     }
 
-    const body = await readBody(response);
-    if (!response.ok) throw apiErrorFromStatus(response.status, body);
-
-    const parsed = options.schema.safeParse(body);
-    if (!parsed.success) throw new ApiError(response.status, "", [], "");
-
-    return parsed.data;
+    return await readSuccess(response, options.schema);
   } catch (error) {
     if (error instanceof ApiError || isAbortError(error)) throw error;
     throw apiErrorFromNetwork();
   }
 }
 
-function skipsRefresh(path: string): boolean {
-  return NO_REFRESH.some((endpoint) => path === endpoint || path.startsWith(`${endpoint}?`));
+async function send<T>(path: string, options: RequestOptions<T>, init: RequestInit): Promise<T> {
+  try {
+    const response = await fetch(path, init);
+    return await readSuccess(response, options.schema);
+  } catch (error) {
+    if (error instanceof ApiError || isAbortError(error)) throw error;
+    throw apiErrorFromNetwork();
+  }
 }
 
-function withAuth(options: RequestOptions<unknown>): RequestInit {
+async function readSuccess<T>(response: Response, schema: ResponseSchema<T>): Promise<T> {
+  const body = await readBody(response);
+  if (!response.ok) throw apiErrorFromStatus(response.status, body);
+
+  const parsed = schema.safeParse(body);
+  if (!parsed.success) {
+    throw new ApiError(response.status, null, [], httpErrorText(response.status, null, false));
+  }
+
+  return parsed.data;
+}
+
+function toInit(options: RequestOptions<unknown>, withToken: boolean): RequestInit {
   const headers = new Headers(options.headers);
-  const token = getAccessToken();
-  if (token) headers.set("Authorization", `Bearer ${token}`);
+  if (withToken) {
+    const token = getAccessToken();
+    if (token) headers.set("Authorization", `Bearer ${token}`);
+  }
 
   const init: RequestInit = {
     method: options.method ?? "GET",

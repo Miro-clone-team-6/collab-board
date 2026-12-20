@@ -20,3 +20,11 @@ export function setAccessToken(token: string): void {
 export function clearAccessToken(): void {
   accessTokenStore.setState({ accessToken: null });
 }
+
+export function subscribeAccessToken(
+  listener: (accessToken: string | null, previous: string | null) => void,
+): () => void {
+  return accessTokenStore.subscribe((state, previous) => {
+    listener(state.accessToken, previous.accessToken);
+  });
+}

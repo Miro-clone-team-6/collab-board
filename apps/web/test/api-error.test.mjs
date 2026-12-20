@@ -30,6 +30,8 @@ const { ApiError, apiErrorFromNetwork, apiErrorFromStatus } = await import(
 );
 hooks.deregister();
 
+const DEFAULT_ERROR_TEXT = "Не удалось выполнить запрос. Попробуйте снова.";
+
 test("contract error codes map to their texts", () => {
   const cases = [
     [401, "INVALID_CREDENTIALS", "Неверная почта или пароль."],
@@ -64,11 +66,11 @@ test("rate limit and forbidden responses do not receive a code", () => {
     message: "Forbidden",
   });
 
-  assert.equal(limited.code, "");
+  assert.equal(limited.code, null);
   assert.equal(limited.status, 429);
   assert.equal(limited.message, "Слишком много попыток. Повторите через минуту.");
   assert.deepEqual(limited.issues, []);
-  assert.equal(blocked.code, "");
+  assert.equal(blocked.code, null);
   assert.equal(blocked.status, 403);
   assert.equal(blocked.message, "Запрос заблокирован. Этому сайту нельзя обращаться к API.");
   assert.deepEqual(blocked.issues, []);
@@ -83,7 +85,7 @@ test("field validation keeps issues and no code", () => {
   });
 
   assert.equal(error.status, 400);
-  assert.equal(error.code, "");
+  assert.equal(error.code, null);
   assert.equal(error.message, "");
   assert.deepEqual(error.issues, [{ path: ["password"] }]);
 });
@@ -95,8 +97,23 @@ test("unknown error value is not stored as a code", () => {
     message: "Unauthorized",
   });
 
-  assert.equal(error.code, "");
-  assert.equal(error.message, "");
+  assert.equal(error.code, null);
+  assert.equal(error.message, DEFAULT_ERROR_TEXT);
+  assert.notEqual(error.message, "");
+  assert.deepEqual(error.issues, []);
+});
+
+test("server error without an application code uses the default text", () => {
+  const error = apiErrorFromStatus(500, {
+    statusCode: 500,
+    error: "Internal Server Error",
+    message: "Internal Server Error",
+  });
+
+  assert.equal(error.status, 500);
+  assert.equal(error.code, null);
+  assert.equal(error.message, DEFAULT_ERROR_TEXT);
+  assert.notEqual(error.message, "");
   assert.deepEqual(error.issues, []);
 });
 
@@ -104,7 +121,7 @@ test("network failure has no code", () => {
   const error = apiErrorFromNetwork();
 
   assert.equal(error.status, 0);
-  assert.equal(error.code, "");
+  assert.equal(error.code, null);
   assert.equal(error.message, "Не удалось связаться с сервером. Попробуйте снова.");
   assert.deepEqual(error.issues, []);
 });

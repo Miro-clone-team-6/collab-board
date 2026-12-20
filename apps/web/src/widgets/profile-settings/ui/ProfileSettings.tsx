@@ -52,21 +52,11 @@ const sectionCopy: Record<Exclude<SectionId, "profile">, string> = {
 };
 
 export function ProfileSettings() {
-  const { data: user, isPending } = useQuery(meQueryOptions);
+  const { data: user } = useQuery(meQueryOptions);
 
-  return (
-    <ProfileSettingsFrame
-      profile={
-        user ? (
-          <ProfileEditor user={user} />
-        ) : (
-          <p className="text-sm text-muted-foreground">
-            {isPending ? "Загрузка…" : "Не удалось загрузить профиль."}
-          </p>
-        )
-      }
-    />
-  );
+  if (!user) return null;
+
+  return <ProfileSettingsFrame profile={<ProfileEditor user={user} />} />;
 }
 
 function ProfileSettingsFrame({ profile }: { profile: ReactNode }) {

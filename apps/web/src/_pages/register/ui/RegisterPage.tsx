@@ -1,7 +1,9 @@
-"use client";
-
-import { RegisterForm } from "@/features/auth";
+import { RedirectIfAuthenticated, RegisterForm } from "@/features/auth";
 
 export function RegisterPage() {
-  return <RegisterForm />;
+  return (
+    <RedirectIfAuthenticated>
+      <RegisterForm />
+    </RedirectIfAuthenticated>
+  );
 }
