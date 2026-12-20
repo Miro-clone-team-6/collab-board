@@ -83,6 +83,20 @@ test("global HTTP exception handling", async (t) => {
     assert(logs.some((args) => args.includes(failure)));
   });
 
+  await t.test("registered application 5xx keeps the status but redacts details", async () => {
+    applicationErrorStatuses.set("TEST_NOT_FOUND", 503);
+    try {
+      failure = new TestNotFoundError("PRIVATE_MESSAGE", { cause: new Error("PRIVATE_CAUSE") });
+      assert.deepEqual(await request(), {
+        status: 503,
+        body: { statusCode: 503, message: "Service Unavailable" },
+      });
+      assert(logs.some((args) => args.includes(failure)));
+    } finally {
+      applicationErrorStatuses.delete("TEST_NOT_FOUND");
+    }
+  });
+
   await t.test("Nest 4xx validation response is preserved", async () => {
     failure = new BadRequestException(["email must be valid"]);
     assert.deepEqual(await request(), { status: 400, body: failure.getResponse() });

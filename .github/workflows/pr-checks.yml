@@ -64,6 +64,9 @@ jobs:
       - name: Tests
         run: pnpm test
 
+      - name: Board PostgreSQL integration tests
+        run: pnpm --filter api test:boards:postgres
+
       - name: Build web, API, and Storybook
         run: pnpm build
 
