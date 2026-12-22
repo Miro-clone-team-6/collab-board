@@ -1,4 +1,7 @@
 export {
+  BOARD_BUSY,
+  BOARD_FORBIDDEN,
+  BOARD_NOT_FOUND,
   EMAIL_ALREADY_TAKEN,
   type ErrorCode,
   ErrorCodeSchema,
@@ -58,4 +61,16 @@ export {
   type BoardVersionedElement,
   BoardVersionedElementSchema,
 } from "./board-sync/scene";
+export {
+  type BoardAccessRole,
+  BoardAccessRoleSchema,
+  type BoardCard,
+  BoardCardSchema,
+  type BoardListResponse,
+  BoardListResponseSchema,
+} from "./boards/board-card";
+export { type BoardParams, BoardParamsSchema } from "./boards/board-params";
+export { BoardTitleSchema } from "./boards/board-title";
+export { type CreateBoardRequest, CreateBoardRequestSchema } from "./boards/create-board";
+export { type RenameBoardRequest, RenameBoardRequestSchema } from "./boards/rename-board";
 export { type HealthResponse, HealthResponseSchema } from "./health/health-response";

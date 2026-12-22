@@ -1,4 +1,7 @@
 import {
+  BOARD_BUSY,
+  BOARD_FORBIDDEN,
+  BOARD_NOT_FOUND,
   EMAIL_ALREADY_TAKEN,
   type ErrorCode,
   INVALID_CREDENTIALS,
@@ -9,6 +12,9 @@ const CODE_TEXT: Record<ErrorCode, string> = {
   [INVALID_CREDENTIALS]: "Неверная почта или пароль.",
   [EMAIL_ALREADY_TAKEN]: "Эта почта уже зарегистрирована.",
   [INVALID_REFRESH_SESSION]: "Сессия истекла. Войдите снова.",
+  [BOARD_NOT_FOUND]: "Доска не найдена.",
+  [BOARD_FORBIDDEN]: "Недостаточно прав для выполнения действия.",
+  [BOARD_BUSY]: "Не удалось выполнить операцию. Попробуйте позже.",
 };
 
 const RATE_LIMIT_TEXT = "Слишком много попыток. Повторите через минуту.";

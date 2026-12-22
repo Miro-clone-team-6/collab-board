@@ -1,6 +1,19 @@
 import { Module } from "@nestjs/common";
+import { BoardAccessService } from "./board-access.service.js";
 import { BoardSyncGateway } from "./board-sync.gateway.js";
 import { BoardSyncService } from "./board-sync.service.js";
+import { BoardsController } from "./boards.controller.js";
+import { BoardsRepository } from "./boards.repository.js";
+import { BoardsService } from "./boards.service.js";
 
-@Module({ providers: [BoardSyncGateway, BoardSyncService] })
+@Module({
+  controllers: [BoardsController],
+  providers: [
+    BoardSyncGateway,
+    BoardSyncService,
+    BoardAccessService,
+    BoardsRepository,
+    BoardsService,
+  ],
+})
 export class BoardsModule {}

@@ -27,6 +27,9 @@ export class HttpExceptionFilter extends BaseExceptionFilter {
         );
         return;
       }
+      if (mappedStatus !== undefined && mappedStatus >= 500 && mappedStatus < 600) {
+        status = mappedStatus;
+      }
     } else if (exception instanceof HttpException || this.isHttpError(exception)) {
       const httpStatus =
         exception instanceof HttpException
