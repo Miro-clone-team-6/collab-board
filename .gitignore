@@ -21,8 +21,10 @@
 
 # Local tool settings and credentials
 **/.agents/*
-# Скиллы общие для команды, остальное в .agents/ локальное.
+# В git только скилл collab-review, остальное в .agents/ локальное (в том числе скиллы Spec Kit).
 !/.agents/skills/
+/.agents/skills/*
+!/.agents/skills/collab-review/
 **/.claude/
 **/.codex/
 **/.aws/
