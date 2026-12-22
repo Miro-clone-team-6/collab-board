@@ -15,8 +15,14 @@
 а экран собирается в слайсе страницы из виджетов, фич и сущностей:
 
 ```text
-app/boards/page.tsx → src/_pages/boards → widgets/sidebar, widgets/navbar, widgets/board-list → entities/board
+app/(app)/boards/page.tsx → src/_pages/boards → widgets/sidebar, widgets/navbar, widgets/board-list → entities/board
 ```
+
+Публичные роуты входа и регистрации лежат в `app/login/` и `app/register/`.
+Защищённые экраны собраны в группе `app/(app)/`: скобки не входят в URL.
+Внутри группы: `/` (`page.tsx`), `/boards`, `/board`, `/settings` и
+`/settings/notifications`. Общий `layout.tsx` группы оборачивает эти страницы
+в `RequireAuth`. Гейт читает query `me`.
 
 `app/layout.tsx` подключает глобальные стили (`src/_app/styles/globals.css`) и провайдеры
 `AppProviders` из `src/_app/entrypoint/`: тему `next-themes` и `QueryClient` TanStack Query.
@@ -35,8 +41,11 @@ app/boards/page.tsx → src/_pages/boards → widgets/sidebar, widgets/navbar, w
 Серверный код слайса экспортируется из отдельного `index.server.ts`. Если смешать его
 с клиентским в `index.ts`, импорт слайса из клиентского компонента ломает сборку.
 
-`BoardsPage` — серверный компонент. `HomePage` целиком клиентский из-за `useQuery`
-health-запроса: это заглушка, а не образец.
+`BoardsPage` — серверный компонент. Группа `(app)` при этом не делает весь экран
+серверным: `RequireAuth` в `app/(app)/layout.tsx` — клиентская граница, он читает
+query `me`. `LoginPage` и `RegisterPage` без `"use client"`: они только собирают
+форму и клиентский гейт `RedirectIfAuthenticated`. `HomePage` целиком клиентский
+из-за `useQuery` health-запроса: это заглушка, а не образец.
 
 ## Запросы к API
 
@@ -67,7 +76,7 @@ origin страницы. Публичный путь без конечного �
 
 | Путь | Назначение |
 | --- | --- |
-| `app/` | Роуты Next: `layout.tsx`, `page.tsx`, `boards/page.tsx` |
+| `app/` | Роуты Next: `layout.tsx`, `login/`, `register/`, группа `(app)/` с `page.tsx`, `boards/`, `board/`, `settings/` |
 | `src/` | Слои FSD |
 | `next.config.ts` | Прокси `/api/*` и `/board-sync`, `transpilePackages`, `typedRoutes` |
 | `tsconfig.json` | Алиас `@/*` → `src/*` |
@@ -78,7 +87,8 @@ origin страницы. Публичный путь без конечного �
 ## Добавить страницу
 
 1. Создать слайс `src/_pages/<name>/`: компонент в `ui/<Name>Page.tsx`, экспорт в `index.ts`.
-2. Создать роут `app/<route>/page.tsx` с реэкспортом:
+2. Создать роут с реэкспортом. Защищённая страница — в `app/(app)/<route>/page.tsx`,
+   публичная — в `app/<route>/page.tsx`:
 
    ```tsx
    export { BoardsPage as default } from "@/_pages/boards";
@@ -93,7 +103,7 @@ origin страницы. Публичный путь без конечного �
 (условный пример, такого роута ещё нет):
 
 ```tsx
-// app/boards/[id]/page.tsx
+// app/(app)/boards/[id]/page.tsx
 import { BoardWorkspacePage } from "@/_pages/board-workspace";
 
 export default async function Page(props: PageProps<"/boards/[id]">) {

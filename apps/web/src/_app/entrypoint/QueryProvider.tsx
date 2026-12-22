@@ -2,7 +2,10 @@
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { ReactQueryDevtools } from "@tanstack/react-query-devtools";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
+
+import { meQueryOptions } from "@/entities/user";
+import { subscribeAccessToken } from "@/shared/api/access-token";
 
 export function QueryProvider({ children }: { children: ReactNode }) {
   const [queryClient] = useState(
@@ -17,6 +20,16 @@ export function QueryProvider({ children }: { children: ReactNode }) {
         },
       }),
   );
+
+  useEffect(() => {
+    return subscribeAccessToken((token, previous) => {
+      if (previous !== null && token === null) {
+        queryClient.setQueryData(meQueryOptions.queryKey, (current) =>
+          current == null ? current : null,
+        );
+      }
+    });
+  }, [queryClient]);
 
   return (
     <QueryClientProvider client={queryClient}>
