@@ -1,3 +1,19 @@
+export {
+  BOARD_BUSY,
+  BOARD_FORBIDDEN,
+  BOARD_NOT_FOUND,
+  EMAIL_ALREADY_TAKEN,
+  type ErrorCode,
+  ErrorCodeSchema,
+  INVALID_CREDENTIALS,
+  INVALID_REFRESH_SESSION,
+} from "./auth/error-code";
+export {
+  type HttpErrorBody,
+  HttpErrorBodySchema,
+  type HttpErrorIssue,
+  HttpErrorIssueSchema,
+} from "./auth/http-error";
 export { type LoginRequest, LoginRequestSchema } from "./auth/login";
 export { type RegisterRequest, RegisterRequestSchema } from "./auth/register";
 export { type SessionResponse, SessionResponseSchema } from "./auth/session";

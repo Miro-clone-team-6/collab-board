@@ -40,6 +40,9 @@ pnpm db:migrate        # prisma migrate dev
 
 Перед завершением задачи: `pnpm typecheck && pnpm lint`.
 
+Любое ревью (свой diff перед завершением задачи, ветка, PR, файл, производительность фронтенда) —
+по скиллу [collab-review](.agents/skills/collab-review/SKILL.md).
+
 ## Документация
 
 - [Как писать документацию](docs/README.md)

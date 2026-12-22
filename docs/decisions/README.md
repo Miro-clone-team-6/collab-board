@@ -8,6 +8,8 @@
 | [0003-shared-contracts](0003-shared-contracts.md) | Общие HTTP-контракты на Zod | ✅ Принято, реализовано для health |
 | [0019-backend-modules](0019-backend-modules.md) | Плоские модули backend | ✅ Принято, текущий пример — health |
 | [0021-websocket-and-integration](0021-websocket-and-integration.md) | Socket.IO в основном NestJS API для синхронизации досок | 💬 Предложено, реализовано |
+| [0022-board-event-sourcing](0022-board-event-sourcing.md) | Event Sourcing для содержимого доски: лог в PostgreSQL, снапшоты, `opId` | 💬 Предложено, не реализовано |
+| [0023-access-token-memory-store](0023-access-token-memory-store.md) | Access-токен в памяти через Zustand | ✅ Принято, да |
 
 ADR содержит контекст, решение, рассмотренные альтернативы и последствия.
 Инструкции и устройство кода находятся в разделах соответствующих частей системы.
