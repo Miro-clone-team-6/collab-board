@@ -9,6 +9,7 @@ import {
   CardTitle,
   Typography,
 } from "@packages/ui/components";
+import { useQuery } from "@tanstack/react-query";
 import {
   Bell,
   Blocks,
@@ -19,8 +20,8 @@ import {
   TriangleAlert,
   UserRound,
 } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
-import { getCurrentUser } from "@/entities/user";
+import { type ReactNode, useEffect, useRef, useState } from "react";
+import { meQueryOptions } from "@/entities/user";
 import { PromoCard } from "@/shared/ui/promo-card/PromoCard";
 import { SettingsNav, SettingsNavItem } from "@/shared/ui/settings-nav/SettingsNav";
 import {
@@ -51,11 +52,95 @@ const sectionCopy: Record<Exclude<SectionId, "profile">, string> = {
 };
 
 export function ProfileSettings() {
-  const user = getCurrentUser();
-  const savedPhoto = useRef<string | null>(null);
-  const [saved, setSaved] = useState<ProfileDraft>(() => createProfileDraft(user.name));
-  const [draft, setDraft] = useState<ProfileDraft>(() => createProfileDraft(user.name));
+  const { data: user } = useQuery(meQueryOptions);
+
+  if (!user) return null;
+
+  return <ProfileSettingsFrame profile={<ProfileEditor user={user} />} />;
+}
+
+function ProfileSettingsFrame({ profile }: { profile: ReactNode }) {
   const [section, setSection] = useState<SectionId>("profile");
+
+  return (
+    <div className="@container mx-auto flex w-full max-w-[50rem] flex-col gap-8">
+      <header className="border-b pb-6">
+        <p className="flex items-center gap-1 text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
+          Личный кабинет
+          <ChevronRight className="size-3" />
+          Профиль
+        </p>
+        <Typography as="h1" variant="h1" className="mt-2">
+          Настройки
+        </Typography>
+        <p className="mt-1 max-w-2xl text-sm text-muted-foreground">
+          Профиль, имя на доске и данные для входа.
+        </p>
+      </header>
+
+      <div className="flex flex-col gap-8 @2xl:flex-row @2xl:items-start">
+        <div className="flex flex-col gap-4 @2xl:w-52 @2xl:shrink-0">
+          <SettingsNav className="grid @sm:grid-cols-2 @2xl:flex lg:w-full">
+            {sections.map((item) => {
+              const Icon = item.icon;
+
+              return (
+                <SettingsNavItem
+                  key={item.id}
+                  active={section === item.id}
+                  {...("indicator" in item ? { indicator: item.indicator } : {})}
+                  onClick={() => setSection(item.id)}
+                >
+                  <Icon className="size-4" />
+                  {item.label}
+                  {"badge" in item ? (
+                    <Badge variant="secondary" className="ml-auto">
+                      {item.badge}
+                    </Badge>
+                  ) : null}
+                </SettingsNavItem>
+              );
+            })}
+          </SettingsNav>
+          <PromoCard>
+            <p className="flex items-center gap-1.5 font-medium">
+              <Sparkles className="size-4 text-generation" />
+              Совместная работа
+            </p>
+            <p className="mt-1 text-xs text-muted-foreground">
+              Курсоры и присутствие на доске появятся вместе с совместным редактированием.
+            </p>
+          </PromoCard>
+        </div>
+
+        <div className={section === "profile" ? "flex min-w-0 flex-1 flex-col gap-8" : "hidden"}>
+          {profile}
+        </div>
+        {section === "profile" ? null : (
+          <div className="flex min-w-0 flex-1 flex-col gap-8">
+            <Card className="shadow-none">
+              <CardHeader>
+                <CardTitle as="h2">
+                  {sections.find((item) => item.id === section)?.label ?? ""}
+                </CardTitle>
+                <CardDescription>{sectionCopy[section]}</CardDescription>
+              </CardHeader>
+            </Card>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function ProfileEditor({ user }: { user: { name: string; email: string } }) {
+  const savedPhoto = useRef<string | null>(null);
+  const [saved, setSaved] = useState<ProfileDraft>(() =>
+    createProfileDraft(user.name, user.email || undefined),
+  );
+  const [draft, setDraft] = useState<ProfileDraft>(() =>
+    createProfileDraft(user.name, user.email || undefined),
+  );
   const [profileMessage, setProfileMessage] = useState<string | null>(null);
   const [photoError, setPhotoError] = useState<string | null>(null);
   const [password, setPassword] = useState<PasswordDraft>(emptyPassword);
@@ -130,95 +215,30 @@ export function ProfileSettings() {
   }
 
   return (
-    <div className="@container mx-auto flex w-full max-w-[50rem] flex-col gap-8">
-      <header className="border-b pb-6">
-        <p className="flex items-center gap-1 text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
-          Личный кабинет
-          <ChevronRight className="size-3" />
-          Профиль
-        </p>
-        <Typography as="h1" variant="h1" className="mt-2">
-          Настройки
-        </Typography>
-        <p className="mt-1 max-w-2xl text-sm text-muted-foreground">
-          Профиль, имя на доске и данные для входа.
-        </p>
-      </header>
-
-      <div className="flex flex-col gap-8 @2xl:flex-row @2xl:items-start">
-        <div className="flex flex-col gap-4 @2xl:w-52 @2xl:shrink-0">
-          <SettingsNav className="grid @sm:grid-cols-2 @2xl:flex lg:w-full">
-            {sections.map((item) => {
-              const Icon = item.icon;
-
-              return (
-                <SettingsNavItem
-                  key={item.id}
-                  active={section === item.id}
-                  {...("indicator" in item ? { indicator: item.indicator } : {})}
-                  onClick={() => setSection(item.id)}
-                >
-                  <Icon className="size-4" />
-                  {item.label}
-                  {"badge" in item ? (
-                    <Badge variant="secondary" className="ml-auto">
-                      {item.badge}
-                    </Badge>
-                  ) : null}
-                </SettingsNavItem>
-              );
-            })}
-          </SettingsNav>
-          <PromoCard>
-            <p className="flex items-center gap-1.5 font-medium">
-              <Sparkles className="size-4 text-generation" />
-              Совместная работа
-            </p>
-            <p className="mt-1 text-xs text-muted-foreground">
-              Курсоры и присутствие на доске появятся вместе с совместным редактированием.
-            </p>
-          </PromoCard>
-        </div>
-
-        <div className="flex min-w-0 flex-1 flex-col gap-8">
-          {section === "profile" ? (
-            <>
-              <ProfileForm
-                value={draft}
-                saved={saved}
-                message={profileMessage}
-                photoError={photoError}
-                onChange={changeDraft}
-                onPhotoError={setPhotoError}
-                onSave={saveProfile}
-                onReset={resetProfile}
-              />
-              <PasswordForm
-                value={password}
-                message={passwordMessage}
-                error={passwordErrorMessage}
-                onChange={(next) => {
-                  setPassword(next);
-                  setPasswordErrorMessage(null);
-                  setPasswordMessage(null);
-                }}
-                onSubmit={submitPassword}
-              />
-              <DeleteAccount />
-            </>
-          ) : (
-            <Card className="shadow-none">
-              <CardHeader>
-                <CardTitle as="h2">
-                  {sections.find((item) => item.id === section)?.label ?? ""}
-                </CardTitle>
-                <CardDescription>{sectionCopy[section]}</CardDescription>
-              </CardHeader>
-            </Card>
-          )}
-        </div>
-      </div>
-    </div>
+    <>
+      <ProfileForm
+        value={draft}
+        saved={saved}
+        message={profileMessage}
+        photoError={photoError}
+        onChange={changeDraft}
+        onPhotoError={setPhotoError}
+        onSave={saveProfile}
+        onReset={resetProfile}
+      />
+      <PasswordForm
+        value={password}
+        message={passwordMessage}
+        error={passwordErrorMessage}
+        onChange={(next) => {
+          setPassword(next);
+          setPasswordErrorMessage(null);
+          setPasswordMessage(null);
+        }}
+        onSubmit={submitPassword}
+      />
+      <DeleteAccount />
+    </>
   );
 }
 
