@@ -51,6 +51,11 @@
 - Verb for functions, noun for variables, `is`/`has` for booleans
 - Max 3 levels of nesting; prefer early return
 - Comments only for "why"
+- Move a complex condition or an async call out of `if` into a semantically named variable
+- Prefer explicit control flow over clever chaining
+- Skip wrapper functions that add no logic of their own and are not there to name a non-trivial condition
+- Skip abstractions without a second user or a clear reason
+- Simple predicates and justified wrappers are fine: the goal is lower cognitive load, not more lines
 
 ## Sources
 
