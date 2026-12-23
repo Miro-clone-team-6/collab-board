@@ -182,6 +182,45 @@ is_installed() {
   [[ "$(dpkg-query -W -f='${Status}' "$1" 2>/dev/null || true)" == "install ok installed" ]]
 }
 
+# Inspect the key fields, including options containing quoted spaces.
+authorized_key_status() {
+  local file=$1 type=$2 key=$3
+  if [[ ! -f "$file" ]]; then printf '%s\n' absent; return; fi
+  awk -v type="$type" -v key="$key" '
+    function fields(line, out,    i,c,quoted,escaped,n,word) {
+      n=0; word=""; quoted=0; escaped=0
+      for (i=1; i<=length(line); i++) {
+        c=substr(line,i,1)
+        if (escaped) { word=word c; escaped=0; continue }
+        if (c=="\\" && quoted) { word=word c; escaped=1; continue }
+        if (c=="\"") { quoted=!quoted; word=word c; continue }
+        if (!quoted && c ~ /[ \t]/) {
+          if (length(word)) { out[++n]=word; word="" }
+          if (n==3) return n
+        } else word=word c
+      }
+      if (length(word)) out[++n]=word
+      return n
+    }
+    {
+      delete f
+      n=fields($0,f)
+      if (n>=2 && f[1]==type && f[2]==key) present=1
+      else if (n>=3 && f[1] !~ /^#/ && f[2]==type && f[3]==key) restricted=1
+    }
+    END { print restricted ? "restricted" : (present ? "present" : "absent") }
+  ' "$file"
+}
+
+check_authorized_key() {
+  local status file=${1:-$DEPLOY_HOME/.ssh/authorized_keys}
+  [[ -n "$KEY_LINE" ]] || return 0
+  local type key rest
+  read -r type key rest <<< "$KEY_LINE"
+  status="$(authorized_key_status "$file" "$type" "$key")"
+  [[ "$status" != restricted ]] || die "Deploy key already has authorized_keys restrictions; review it manually."
+}
+
 validate_existing_state() {
   local pkg entry uid home shell group
   for pkg in "${CONFLICTS[@]}"; do
@@ -217,6 +256,17 @@ validate_existing_state() {
   if [[ -e "$DEPLOY_HOME/.ssh/authorized_keys" && ! -f "$DEPLOY_HOME/.ssh/authorized_keys" ]]; then
     die "Deploy authorized_keys is not a regular file."
   fi
+  if [[ -d "$DEPLOY_HOME" ]]; then
+    local path owner_mode owner mode
+    for path in "$DEPLOY_HOME" "$DEPLOY_HOME/.ssh" "$DEPLOY_HOME/.ssh/authorized_keys"; do
+      [[ -e "$path" ]] || continue
+      owner_mode="$(stat -c '%u:%a' "$path")"
+      owner="${owner_mode%:*}"; mode="${owner_mode#*:}"
+      [[ "$owner" == "$uid" ]] || die "Unexpected ownership on $path."
+      (( (8#$mode & 0022) == 0 )) || die "Unsafe writable permissions on $path."
+    done
+  fi
+  check_authorized_key
   if [[ -e "$DAEMON_JSON" || -L "$DAEMON_JSON" ]]; then
     [[ -f "$DAEMON_JSON" && ! -L "$DAEMON_JSON" ]] ||
       die "Docker daemon config must be a regular file."
@@ -243,28 +293,58 @@ install_base_packages() {
   fi
 }
 
+docker_source_content() {
+  printf 'Types: deb\nURIs: https://download.docker.com/linux/ubuntu\nSuites: jammy\nComponents: stable\nArchitectures: %s\nSigned-By: /etc/apt/keyrings/docker.asc\n' "$ARCH"
+}
+
+validate_docker_apt() {
+  local root=${1:-} source key
+  source="$root/etc/apt/sources.list.d/docker.sources"
+  key="$root/etc/apt/keyrings/docker.asc"
+  local file official
+  for file in "$root"/etc/apt/sources.list "$root"/etc/apt/sources.list.d/*.list "$root"/etc/apt/sources.list.d/*.sources; do
+    [[ -e "$file" || -L "$file" ]] || continue
+    [[ "$file" != "$source" ]] || continue
+    if grep -Eq 'download\.docker\.com' "$file"; then
+      die "Docker APT repository already configured in $file; review it manually."
+    fi
+  done
+  if [[ -e "$source" || -L "$source" ]]; then
+    [[ -f "$source" && ! -L "$source" ]] || die "Incompatible Docker APT source: $source"
+    cmp -s "$source" <(docker_source_content) || die "Incompatible Docker APT source: $source"
+  fi
+  if [[ -e "$key" || -L "$key" ]]; then
+    [[ -f "$key" && ! -L "$key" ]] || die "Incompatible Docker APT key: $key"
+    require_command curl
+    official="$(mktemp)"
+    TEMP_FILES+=("$official")
+    curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o "$official" ||
+      die "Cannot verify existing Docker APT key."
+    cmp -s "$key" "$official" || die "Docker APT key differs from the official key: $key"
+  fi
+}
+
 install_docker() {
-  local pkg missing=() key sources
+  local pkg missing=() key sources root=${1:-}
   for pkg in "${DOCKER_PACKAGES[@]}"; do
     if ! is_installed "$pkg"; then missing+=("$pkg"); fi
   done
   if (( ${#missing[@]} )); then
+    validate_docker_apt "$root"
     log "Configuring the official Docker APT repository."
-    install -d -m 0755 /etc/apt/keyrings
-    key="$(mktemp)"
-    sources="$(mktemp)"
-    TEMP_FILES+=("$key" "$sources")
-    curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o "$key"
-    install -m 0644 "$key" /etc/apt/keyrings/docker.asc
-    cat > "$sources" <<REPO
-Types: deb
-URIs: https://download.docker.com/linux/ubuntu
-Suites: jammy
-Components: stable
-Architectures: $ARCH
-Signed-By: /etc/apt/keyrings/docker.asc
-REPO
-    install -m 0644 "$sources" /etc/apt/sources.list.d/docker.sources
+    install -d -m 0755 "$root/etc/apt/keyrings"
+    if [[ ! -e "$root/etc/apt/keyrings/docker.asc" ]]; then
+      key="$(mktemp)"
+      TEMP_FILES+=("$key")
+      curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o "$key"
+      install -m 0644 "$key" "$root/etc/apt/keyrings/docker.asc"
+    fi
+    if [[ ! -e "$root/etc/apt/sources.list.d/docker.sources" ]]; then
+      sources="$(mktemp)"
+      TEMP_FILES+=("$sources")
+      docker_source_content > "$sources"
+      install -m 0644 "$sources" "$root/etc/apt/sources.list.d/docker.sources"
+    fi
     apt-get update
     apt-get install -y "${DOCKER_PACKAGES[@]}"
   fi
@@ -272,76 +352,109 @@ REPO
 }
 
 configure_docker_logging() {
-  local new backup="" had_existing=0
-  install -d -m 0755 /etc/docker
-  new="$(mktemp /etc/docker/.daemon.XXXXXX)"
+  local config=${1:-$DAEMON_JSON} dir new backup="" had_existing=0
+  dir="$(dirname "$config")"
+  mkdir -p "$dir"
+  new="$(mktemp "$dir/.daemon.XXXXXX")"
   TEMP_FILES+=("$new")
-  if [[ -f "$DAEMON_JSON" ]]; then
+  if [[ -f "$config" ]]; then
     had_existing=1
-    jq '. * {"log-driver":"json-file","log-opts":{"max-size":"10m","max-file":"3"}}' "$DAEMON_JSON" > "$new"
-    if jq -e --slurpfile desired "$new" '. == $desired[0]' "$DAEMON_JSON" >/dev/null; then
+    cp -a -- "$config" "$new"
+    jq '. * {"log-driver":"json-file","log-opts":{"max-size":"10m","max-file":"3"}}' "$config" > "$new"
+    if jq -e --slurpfile desired "$new" '. == $desired[0]' "$config" >/dev/null; then
       log "Docker logging is already configured."
       return
     fi
-    backup="$(mktemp /etc/docker/.daemon-backup.XXXXXX)"
+    backup="$(mktemp "$dir/.daemon-backup.XXXXXX")"
     TEMP_FILES+=("$backup")
-    cp -a -- "$DAEMON_JSON" "$backup"
+    cp -a -- "$config" "$backup"
   else
     printf '%s\n' '{"log-driver":"json-file","log-opts":{"max-size":"10m","max-file":"3"}}' > "$new"
   fi
-  chmod 0644 "$new"
-  mv -f -- "$new" "$DAEMON_JSON"
+  # The existing file was copied with its owner and mode before rendering.
+  mv -f -- "$new" "$config"
   log "Restarting Docker with log rotation."
   if ! systemctl restart docker; then
     if (( had_existing )); then
-      cp -a -- "$backup" "$DAEMON_JSON" || warn "Could not restore Docker configuration."
+      mv -f -- "$backup" "$config" || warn "Could not restore Docker configuration."
     else
-      rm -f -- "$DAEMON_JSON" || warn "Could not remove new Docker configuration."
+      rm -f -- "$config" || warn "Could not remove new Docker configuration."
     fi
     systemctl start docker || warn "Docker failed to start after rollback."
     die "Docker restart failed; attempted configuration rollback and service start."
   fi
 }
 
+fstab_swap_status() {
+  awk -v file="${2:-/swapfile}" '
+    !/^[[:space:]]*#/ && $1 == file {
+      count++
+      if ($3 != "swap") invalid=1
+    }
+    END { print (invalid || count > 1) ? "invalid" : (count ? "present" : "absent") }
+  ' "$1"
+}
+
+validate_swap_state() {
+  local swap=${1:-$SWAPFILE} fstab=${2:-$FSTAB} status
+  status="$(fstab_swap_status "$fstab" "$swap")"
+  [[ "$status" != invalid ]] || die "Conflicting or duplicate /swapfile entries in $FSTAB."
+  if [[ -e "$swap" || -L "$swap" ]]; then
+    [[ -f "$swap" && ! -L "$swap" ]] || die "Existing swapfile is not a regular file."
+    [[ "$(blkid -o value -s TYPE "$swap" 2>/dev/null || true)" == swap ]] ||
+      die "Existing $swap is not a swap file."
+    [[ "$(stat -c '%u:%a' "$swap")" == 0:600 ]] ||
+      die "Existing $swap must be owned by root with mode 0600."
+  elif [[ "$status" == present ]]; then
+    die "$fstab refers to a missing $swap."
+  fi
+}
+
 ensure_swap_fstab() {
-  if ! awk '!/^[[:space:]]*#/ && $1 == "/swapfile" {found=1} END {exit !found}' "$FSTAB"; then
-    if [[ -s "$FSTAB" && -n "$(tail -c 1 "$FSTAB")" ]]; then printf '\n' >> "$FSTAB"; fi
-    printf '%s\n' "$SWAPFILE none swap sw 0 0" >> "$FSTAB"
+  local swap=${1:-$SWAPFILE} fstab=${2:-$FSTAB}
+  if [[ "$(fstab_swap_status "$fstab" "$swap")" == absent ]]; then
+    if [[ -s "$fstab" && -n "$(tail -c 1 "$fstab")" ]]; then printf '\n' >> "$fstab"; fi
+    printf '%s\n' "$swap none swap sw 0 0" >> "$fstab"
   fi
 }
 
 configure_swap() {
-  if [[ -n "$(swapon --show --noheadings)" ]]; then
-    log "Swap is already active."
-    return
-  fi
-  if [[ ! -f "$SWAPFILE" ]]; then
+  local swap=${1:-$SWAPFILE} fstab=${2:-$FSTAB} active
+  active="$(swapon --show=NAME --noheadings --raw)"
+  if [[ ! -f "$swap" ]]; then
+    if [[ -n "$active" ]]; then
+      log "Other swap is active; leaving it unchanged."
+      return
+    fi
     if (( $(df -Pk / | awk 'NR == 2 {print $4}') < 5 * 1024 * 1024 )); then
       warn "Less than 5 GiB free after installation. Skipping swap."
       return
     fi
     log "Creating 2 GiB swap file."
     CREATING_SWAP=1
-    if ! fallocate -l 2G "$SWAPFILE"; then
-      dd if=/dev/zero of="$SWAPFILE" bs=1M count=2048 status=none
+    if ! (umask 077; fallocate -l 2G "$swap"); then
+      (umask 077; dd if=/dev/zero of="$swap" bs=1M count=2048 status=none)
     fi
-    chmod 0600 "$SWAPFILE"
-    mkswap "$SWAPFILE"
-  else
-    chmod 0600 "$SWAPFILE"
+    chmod 0600 "$swap"
+    mkswap "$swap"
   fi
-  swapon "$SWAPFILE"
+  if ! grep -Fxq "$swap" <<< "$active"; then
+    swapon "$swap"
+  fi
   CREATING_SWAP=0
-  ensure_swap_fstab
+  ensure_swap_fstab "$swap" "$fstab"
 }
 
 configure_deploy_user() {
-  local key_type key_payload _rest
+  local key_type key_payload _rest file=${1:-$DEPLOY_HOME/.ssh/authorized_keys}
   if ! id "$DEPLOY_USER" >/dev/null 2>&1; then
-    useradd --create-home --shell /bin/bash --user-group "$DEPLOY_USER"
+    useradd --create-home --shell /bin/bash --user-group --groups docker "$DEPLOY_USER"
     passwd -l "$DEPLOY_USER" >/dev/null
   fi
   read -r key_type key_payload _rest <<< "$KEY_LINE"
+  check_authorized_key "$file"
+  local status
+  status="$(authorized_key_status "$file" "$key_type" "$key_payload")"
   # Write as deploy so root never follows paths controlled by the account.
   # shellcheck disable=SC2016
   runuser -u "$DEPLOY_USER" -- bash -c '
@@ -350,17 +463,12 @@ configure_deploy_user() {
     dir="$HOME/.ssh"
     file="$dir/authorized_keys"
     mkdir -p "$dir"
-    chmod 700 "$dir"
-    touch "$file"
-    chmod 600 "$file"
-    if ! awk -v type="$1" -v key="$2" '\''$1 == type && $2 == key {found=1} END {exit !found}'\'' "$file"; then
+    if [[ ! -e "$file" ]]; then : > "$file"; fi
+    if [[ "$4" == absent ]]; then
       if [[ -s "$file" && -n "$(tail -c 1 "$file")" ]]; then printf "\n" >> "$file"; fi
       printf "%s\n" "$3" >> "$file"
     fi
-  ' bash "$key_type" "$key_payload" "$KEY_LINE"
-  if ! id -nG "$DEPLOY_USER" | tr ' ' '\n' | grep -qx docker; then
-    usermod -aG docker "$DEPLOY_USER"
-  fi
+  ' bash "$key_type" "$key_payload" "$KEY_LINE" "$status"
   log "Deploy account and public key configured."
 }
 
@@ -368,16 +476,61 @@ create_directories() {
   install -d -o "$DEPLOY_USER" -g "$DEPLOY_USER" -m 0750 "${COLLAB_DIRS[@]}"
 }
 
+# Accept only rules produced by this bootstrap. Unknown rules need manual review.
+ufw_rules_compatible() {
+  local rules=$1 line port matched
+  shift
+  while IFS= read -r line; do
+    case "$line" in
+      ""|"Added user rules (see 'ufw status' for running firewall):"|"(None)"|"No user rules added") continue ;;
+      "ufw allow 80/tcp"|"ufw allow 443/tcp") continue ;;
+    esac
+    matched=0
+    for port in "$@"; do
+      if [[ "$line" == "ufw allow $port/tcp" ]]; then matched=1; break; fi
+    done
+    (( matched )) || return 1
+  done <<< "$rules"
+}
+
+validate_ufw_state() {
+  local rules status port
+  command -v ufw >/dev/null || return 0
+  status="$(ufw status)" || die "Cannot inspect UFW status."
+  rules="$(ufw show added)" || die "Cannot inspect UFW rules."
+  ufw_rules_compatible "$rules" "${SSH_PORTS[@]}" ||
+    die "Existing UFW rules are not managed by bootstrap; refusing to change SSH access."
+  if [[ "$status" == *"Status: active"* || "$rules" == *"ufw allow "* ]]; then
+    for port in "${SSH_PORTS[@]}"; do
+      grep -Fxq "ufw allow $port/tcp" <<< "$rules" ||
+        die "Existing UFW rules lack an unrestricted SSH rule for port $port; review manually."
+    done
+    [[ -f /etc/default/ufw ]] || die "Cannot inspect UFW defaults."
+    grep -Eq '^DEFAULT_INPUT_POLICY="?DROP"?$' /etc/default/ufw ||
+      die "Existing UFW incoming default is incompatible; review manually."
+    grep -Eq '^DEFAULT_OUTPUT_POLICY="?ACCEPT"?$' /etc/default/ufw ||
+      die "Existing UFW outgoing default is incompatible; review manually."
+  fi
+}
+
 configure_ufw() {
   local port
-  # Allow every detected SSH port before changing defaults or enabling UFW.
-  for port in "${SSH_PORTS[@]+"${SSH_PORTS[@]}"}"; do
-    ufw allow "$port/tcp"
+  validate_ufw_state
+  # Only add SSH rules on a fresh firewall. Existing rules are already verified.
+  local rules
+  rules="$(ufw show added)"
+  for port in "${SSH_PORTS[@]}"; do
+    if ! grep -Fxq "ufw allow $port/tcp" <<< "$rules"; then
+      ufw allow "$port/tcp"
+    fi
   done
   ufw allow 80/tcp
   ufw allow 443/tcp
-  ufw default deny incoming
-  ufw default allow outgoing
+  if ! grep -Fxq "DEFAULT_INPUT_POLICY=\"DROP\"" /etc/default/ufw 2>/dev/null ||
+     ! grep -Fxq "DEFAULT_OUTPUT_POLICY=\"ACCEPT\"" /etc/default/ufw 2>/dev/null; then
+    ufw default deny incoming
+    ufw default allow outgoing
+  fi
   if ! ufw status | grep -q '^Status: active'; then
     ufw --force enable
   fi
@@ -403,6 +556,9 @@ main() {
   validate_environment
   detect_ssh_ports
   validate_existing_state
+  validate_docker_apt
+  validate_swap_state
+  validate_ufw_state
   if (( PREFLIGHT_ONLY )); then
     if command -v curl >/dev/null; then
       check_registry
@@ -423,4 +579,4 @@ main() {
   self_check
 }
 
-main "$@"
+if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then main "$@"; fi
