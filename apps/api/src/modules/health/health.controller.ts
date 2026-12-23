@@ -7,6 +7,7 @@ import {
 } from "@nestjs/swagger";
 import type { Response } from "express";
 import { ZodSerializerDto, ZodSerializerInterceptor } from "nestjs-zod";
+import { Public } from "../auth/decorators/public.decorator.js";
 import { HealthService } from "./health.service.js";
 import { HealthResponseDto } from "./health-response.dto.js";
 
@@ -16,6 +17,7 @@ export class HealthController {
   constructor(private readonly healthService: HealthService) {}
 
   @Get()
+  @Public()
   @UseInterceptors(ZodSerializerInterceptor)
   @ZodSerializerDto(HealthResponseDto)
   @ApiOperation({ summary: "API and services check" })

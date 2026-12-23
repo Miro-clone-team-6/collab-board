@@ -34,6 +34,10 @@ export function createRevisionState() {
     return pending !== undefined;
   }
 
+  function isPendingElement(id: string): boolean {
+    return pending?.changes.some(({ element }) => element.id === id) ?? false;
+  }
+
   function cancelDeletionRetry(): void {
     if (pending) {
       pending.retryDeletion = false;
@@ -135,6 +139,7 @@ export function createRevisionState() {
     expectedElements,
     clearPending,
     hasPending,
+    isPendingElement,
     getConfirmedElements,
     preparePatch,
     applyIncomingElements,

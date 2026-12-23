@@ -1,6 +1,19 @@
 import { HttpStatus } from "@nestjs/common";
+import {
+  BOARD_BUSY,
+  BOARD_FORBIDDEN,
+  BOARD_NOT_FOUND,
+  EMAIL_ALREADY_TAKEN,
+  type ErrorCode,
+  INVALID_CREDENTIALS,
+  INVALID_REFRESH_SESSION,
+} from "@packages/contracts";
 
-// Register public application error codes here when adding business modules.
-export const applicationErrorStatuses = new Map<string, HttpStatus>([
-  // ["USER_NOT_FOUND", HttpStatus.NOT_FOUND], // ApplicationError с code = "USER_NOT_FOUND" → HTTP 404
+export const applicationErrorStatuses = new Map<ErrorCode, HttpStatus>([
+  [EMAIL_ALREADY_TAKEN, HttpStatus.CONFLICT],
+  [INVALID_CREDENTIALS, HttpStatus.UNAUTHORIZED],
+  [INVALID_REFRESH_SESSION, HttpStatus.UNAUTHORIZED],
+  [BOARD_NOT_FOUND, HttpStatus.NOT_FOUND],
+  [BOARD_FORBIDDEN, HttpStatus.FORBIDDEN],
+  [BOARD_BUSY, HttpStatus.SERVICE_UNAVAILABLE],
 ]);

@@ -1,109 +1,196 @@
+import { Logger } from "@nestjs/common";
 import {
+  Ack,
   ConnectedSocket,
   MessageBody,
   type OnGatewayConnection,
+  type OnGatewayDisconnect,
   SubscribeMessage,
   WebSocketGateway,
-  WebSocketServer,
 } from "@nestjs/websockets";
-import { z } from "zod";
+import {
+  BOARD_SYNC_MAX_MESSAGE_BYTES,
+  type BoardId,
+  type BoardJoinAck,
+  BoardJoinSchema,
+  type BoardLeaveAck,
+  BoardLeaveSchema,
+  type BoardPatchAck,
+  type BoardSyncClientEvents,
+  type BoardSyncServerEvents,
+} from "@packages/contracts";
+import type { Socket } from "socket.io";
+import { BoardSyncService } from "./board-sync.service.js";
 
-const elementSchema = z.looseObject({ id: z.string(), isDeleted: z.boolean() });
+const MAX_JOIN_BURST = 8;
+const JOIN_TOKEN_INTERVAL_MS = 1_000;
+const MAX_QUEUED_BYTES = 12 * 1024 * 1024;
+const MAX_QUEUED_PACKETS = 64;
 
-const fileSchema = z.object({
-  id: z.string().min(1),
-  // BinaryFileData in Excalidraw 0.18.1 accepts IMAGE_MIME_TYPES and MIME_TYPES.binary.
-  mimeType: z.enum([
-    "image/svg+xml",
-    "image/png",
-    "image/jpeg",
-    "image/gif",
-    "image/webp",
-    "image/bmp",
-    "image/x-icon",
-    "image/avif",
-    "image/jfif",
-    "application/octet-stream",
-  ]),
-  dataURL: z.string(),
-  created: z.number(),
-  lastRetrieved: z.number().optional(),
-  version: z.number().optional(),
-});
+const roomName = (boardId: BoardId) => `board:${boardId}`;
 
-const filesSchema = z
-  .record(z.string(), fileSchema)
-  .refine((files) => Object.entries(files).every(([key, file]) => file.id === key), {
-    message: "File id must match its key",
-  });
+type BoardSocket = Socket<
+  BoardSyncClientEvents,
+  BoardSyncServerEvents,
+  Record<never, never>,
+  { boardId?: BoardId; changingBoard?: boolean; joinBudget?: { tokens: number; at: number } }
+>;
 
-const patchSchema = z.object({
-  changes: z.array(
-    z.object({
-      baseRevision: z.int().positive().nullable(),
-      element: elementSchema,
-    }),
-  ),
-  files: filesSchema,
-});
+@WebSocketGateway({
+  path: "/board-sync",
+  transports: ["websocket"],
+  maxHttpBufferSize: BOARD_SYNC_MAX_MESSAGE_BYTES,
+})
+export class BoardSyncGateway implements OnGatewayConnection, OnGatewayDisconnect {
+  private readonly logger = new Logger(BoardSyncGateway.name);
 
-type VersionedElement = { element: z.infer<typeof elementSchema>; revision: number };
-type BoardFiles = z.infer<typeof filesSchema>;
-type Peer = { readyState: number; send: (message: string) => void };
+  constructor(private readonly boardSync: BoardSyncService) {}
 
-@WebSocketGateway({ path: "/board-sync" })
-export class BoardSyncGateway implements OnGatewayConnection {
-  @WebSocketServer()
-  server!: { clients: Set<Peer> };
+  handleConnection(client: BoardSocket): void {
+    const connection = client.conn;
+    let pendingBytes = 0;
+    let pendingPackets = 0;
+    let closing = false;
+    connection.on("packetCreate", ({ data }) => {
+      if (closing) return;
 
-  private readonly elements = new Map<string, VersionedElement>();
-  private readonly files: BoardFiles = Object.create(null);
-  private revision = 0;
+      pendingBytes += typeof data === "string" ? Buffer.byteLength(data) : 0;
+      pendingPackets++;
+      if (pendingBytes > MAX_QUEUED_BYTES || pendingPackets > MAX_QUEUED_PACKETS) {
+        closing = true;
+        queueMicrotask(() => connection.close(true));
+      }
+    });
+    connection.on("flush", () => {
+      pendingBytes = 0;
+      pendingPackets = 0;
+    });
+  }
 
-  handleConnection(client: Peer) {
-    client.send(
-      JSON.stringify({
-        event: "snapshot",
-        data: { elements: [...this.elements.values()], files: this.files },
-      }),
+  handleDisconnect(client: BoardSocket): void {
+    const { boardId } = client.data;
+    if (boardId !== undefined) this.releaseMembership(client, boardId);
+  }
+
+  private releaseMembership(client: BoardSocket, boardId: BoardId): void {
+    if (client.data.boardId !== boardId) return;
+    delete client.data.boardId;
+    this.boardSync.releaseBoard(boardId);
+  }
+
+  private takeJoinToken(client: BoardSocket): boolean {
+    const now = performance.now();
+    const budget = client.data.joinBudget ?? { at: now, tokens: MAX_JOIN_BURST };
+    budget.tokens = Math.min(
+      MAX_JOIN_BURST,
+      budget.tokens + (now - budget.at) / JOIN_TOKEN_INTERVAL_MS,
     );
+    budget.at = now;
+    client.data.joinBudget = budget;
+    if (budget.tokens < 1) return false;
+    budget.tokens--;
+    return true;
+  }
+
+  @SubscribeMessage("board.join")
+  async joinBoard(
+    @MessageBody() data: unknown,
+    @ConnectedSocket() client: BoardSocket,
+    @Ack() ack?: (result: BoardJoinAck) => void,
+  ): Promise<void> {
+    if (!this.takeJoinToken(client) || client.data.changingBoard) {
+      ack?.({ ok: false, reason: "busy" });
+      return;
+    }
+    const request = BoardJoinSchema.safeParse(data);
+    if (!request.success) {
+      ack?.({ ok: false, reason: "invalid" });
+      return;
+    }
+
+    const { boardId } = request.data;
+    const previousBoard = client.data.boardId;
+    let reservation = false;
+    client.data.changingBoard = true;
+    try {
+      if (previousBoard !== boardId) {
+        if (!this.boardSync.retainBoard(boardId)) {
+          ack?.({ ok: false, reason: "capacity" });
+          return;
+        }
+        reservation = true;
+        if (previousBoard !== undefined) {
+          await client.leave(roomName(previousBoard));
+          this.releaseMembership(client, previousBoard);
+        }
+        if (!client.connected) return;
+        await client.join(roomName(boardId));
+      }
+      if (!client.connected) return;
+      const snapshot = this.boardSync.getSnapshot(boardId);
+      client.data.boardId = boardId;
+      reservation = false;
+      // Снимок и ACK отправляются вместе, чтобы следующая правка пришла после снимка.
+      ack?.({ ok: true, boardId, snapshot });
+    } catch (error) {
+      this.logger.error("board.join failed", error);
+      if (previousBoard !== undefined && !client.rooms.has(roomName(previousBoard))) {
+        this.releaseMembership(client, previousBoard);
+      }
+      if (reservation && client.rooms.has(roomName(boardId))) {
+        try {
+          await client.leave(roomName(boardId));
+        } catch (cleanupError) {
+          this.logger.error("board.join room cleanup failed", cleanupError);
+          ack?.({ ok: false, reason: "internal" });
+          client.disconnect();
+          return;
+        }
+      }
+      ack?.({ ok: false, reason: "internal" });
+    } finally {
+      if (reservation) this.boardSync.releaseBoard(boardId);
+      client.data.changingBoard = false;
+    }
+  }
+
+  @SubscribeMessage("board.leave")
+  async leaveBoard(
+    @MessageBody() data: unknown,
+    @ConnectedSocket() client: BoardSocket,
+  ): Promise<BoardLeaveAck> {
+    const request = BoardLeaveSchema.safeParse(data);
+    const boardId = client.data.boardId;
+    if (!request.success || request.data.boardId !== boardId || client.data.changingBoard) {
+      return { ok: false };
+    }
+
+    client.data.changingBoard = true;
+    try {
+      await client.leave(roomName(boardId));
+      this.releaseMembership(client, boardId);
+      return { ok: true };
+    } catch (error) {
+      this.logger.error("board.leave failed", error);
+      if (!client.rooms.has(roomName(boardId))) this.releaseMembership(client, boardId);
+      return { ok: false };
+    } finally {
+      client.data.changingBoard = false;
+    }
   }
 
   @SubscribeMessage("patch")
-  updateScene(@MessageBody() data: unknown, @ConnectedSocket() sender: Peer) {
-    const result = patchSchema.safeParse(data);
-    if (!result.success) {
-      sender.send(JSON.stringify({ event: "conflict", data: { elements: [] } }));
-      return;
-    }
+  updateScene(@MessageBody() data: unknown, @ConnectedSocket() sender: BoardSocket): BoardPatchAck {
+    const { boardId, changingBoard } = sender.data;
+    if (boardId === undefined || changingBoard) return { ok: false, reason: "not-joined" };
 
-    const { changes, files } = result.data;
-    const ids = new Set(changes.map(({ element }) => element.id));
-    // Пакет применяется атомарно, чтобы стикер и его подпись менялись вместе.
-    if (
-      ids.size !== changes.length ||
-      changes.some(
-        ({ element, baseRevision }) =>
-          (this.elements.get(element.id)?.revision ?? null) !== baseRevision,
-      )
-    ) {
-      const elements = [...ids].flatMap((id) => this.elements.get(id) ?? []);
-      sender.send(JSON.stringify({ event: "conflict", data: { elements } }));
-      return;
-    }
-
-    const revision = ++this.revision;
-    const elements = changes.map(({ element }) => {
-      const entry = { element, revision };
-      this.elements.set(element.id, entry);
-      return entry;
-    });
-    Object.assign(this.files, files);
-    const patch = { elements, files };
-    const broadcast = JSON.stringify({ event: "patch", data: patch });
-    const acknowledgement = JSON.stringify({ event: "patch", data: { ...patch, own: true } });
-    for (const client of this.server.clients) {
-      if (client.readyState === 1) client.send(client === sender ? acknowledgement : broadcast);
+    try {
+      const { ack, broadcast } = this.boardSync.applyPatch(boardId, data);
+      if (broadcast) sender.to(roomName(boardId)).emit("patch", broadcast);
+      return ack;
+    } catch (error) {
+      this.logger.error("patch failed", error);
+      return { ok: false, reason: "internal" };
     }
   }
 }

@@ -1,78 +1,174 @@
-import type { ServerMessage } from "./types";
+import {
+  type BoardId,
+  BoardJoinAckSchema,
+  type BoardPatch,
+  BoardPatchAckSchema,
+  BoardPatchBroadcastSchema,
+  type BoardSnapshot,
+  type BoardSyncClientEvents,
+  type BoardSyncServerEvents,
+} from "@packages/contracts";
+import { io, type Socket } from "socket.io-client";
+import type { JoinFailure, ServerMessage } from "./types";
 
-const RECONNECT_DELAY = 500;
 const RESPONSE_TIMEOUT = 5_000;
+const REJOIN_DELAY = 250;
 
 type TransportOptions = {
+  boardId: BoardId;
   onMessage: (message: ServerMessage) => void;
   onReconnect: () => void;
+  onJoinRejected: (reason: JoinFailure) => void;
 };
 
+function confirmsPatch(patch: BoardPatch, data: BoardSnapshot): boolean {
+  const submitted = new Map(
+    patch.changes.map(({ element, baseRevision }) => [element.id, baseRevision]),
+  );
+  const fileIds = Object.keys(patch.files);
+  return (
+    data.elements.length === submitted.size &&
+    data.elements.every(({ element, revision }) => {
+      const base = submitted.get(element.id);
+      // Неизменившийся элемент сохраняет базовую ревизию.
+      return base !== undefined && (base === null || revision >= base);
+    }) &&
+    Object.keys(data.files).length === fileIds.length &&
+    Object.entries(patch.files).every(([id, sent]) => {
+      const file = data.files[id];
+      return file?.mimeType === sent.mimeType && file.dataURL === sent.dataURL;
+    })
+  );
+}
+
 export function createTransport(options: TransportOptions) {
-  const url = new URL(process.env.NEXT_PUBLIC_API_URL || "http://localhost:3001");
+  const socket: Socket<BoardSyncServerEvents, BoardSyncClientEvents> = io({
+    path: "/board-sync",
+    // Next.js перенаправляет URL с конечным слешем до обработки WebSocket Upgrade.
+    addTrailingSlash: false,
+    transports: ["websocket"],
+    autoConnect: false,
+    forceNew: true,
+    timeout: RESPONSE_TIMEOUT,
+  });
+  let connection = 0;
+  let joined = false;
+  let rejoinDelay = REJOIN_DELAY;
+  let rejoinTimer: ReturnType<typeof setTimeout> | undefined;
 
-  url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
-  url.pathname = "/board-sync";
-  url.search = "";
-  url.hash = "";
-
-  let socket: WebSocket;
-  let reconnectTimer: ReturnType<typeof setTimeout> | undefined;
-  let responseTimer: ReturnType<typeof setTimeout> | undefined;
-
-  function closeSocket() {
-    socket.onclose = null;
-    socket.onmessage = null;
-    socket.close();
+  function clearPendingTransport() {
+    connection++;
+    joined = false;
+    // Socket.IO может буферизовать emit при истёкшем heartbeat до события disconnect.
+    // Удаляем пакеты до очистки ACK в Socket.IO и до повторной отправки буфера.
+    socket.sendBuffer.length = 0;
   }
 
-  function waitForResponse() {
-    responseTimer = setTimeout(reconnect, RESPONSE_TIMEOUT);
-  }
-
-  function connect() {
-    socket = new WebSocket(url);
-
-    socket.onmessage = (event) => options.onMessage(JSON.parse(event.data) as ServerMessage);
-
-    socket.onclose = reconnect;
-
-    waitForResponse();
+  function handleConnectionLoss() {
+    clearPendingTransport();
+    options.onReconnect();
   }
 
   function reconnect() {
-    options.onReconnect();
-
-    clearTimeout(responseTimer);
-    closeSocket();
-
-    reconnectTimer = setTimeout(connect, RECONNECT_DELAY);
+    handleConnectionLoss();
+    socket.disconnect();
+    rejoinTimer = setTimeout(() => {
+      rejoinTimer = undefined;
+      socket.connect();
+    }, rejoinDelay);
+    rejoinDelay = Math.min(rejoinDelay * 2, RESPONSE_TIMEOUT);
   }
 
-  function isOpen(): boolean {
-    return socket?.readyState === WebSocket.OPEN;
+  function isCurrentConnection(attempt: number) {
+    return socket.connected && attempt === connection;
   }
 
-  function send(message: unknown): void {
-    socket.send(JSON.stringify(message));
+  function isOpen() {
+    return socket.connected && joined;
   }
 
-  function clearResponseTimeout(): void {
-    clearTimeout(responseTimer);
-  }
+  socket.on("connect", () => {
+    const attempt = ++connection;
+    const { boardId } = options;
+    socket.timeout(RESPONSE_TIMEOUT).emit("board.join", { boardId }, (error, ack) => {
+      if (!isCurrentConnection(attempt)) return;
+      const parsed = error ? undefined : BoardJoinAckSchema.safeParse(ack);
+      if (!parsed?.success || (parsed.data.ok && parsed.data.boardId !== boardId)) {
+        reconnect();
+        return;
+      }
+      if (!parsed.data.ok) {
+        if (parsed.data.reason === "internal" || parsed.data.reason === "busy") {
+          reconnect();
+          return;
+        }
+        clearPendingTransport();
+        socket.disconnect();
+        options.onJoinRejected(parsed.data.reason);
+        return;
+      }
 
-  function dispose(): void {
-    clearTimeout(reconnectTimer);
-    clearTimeout(responseTimer);
-    closeSocket();
+      joined = true;
+      rejoinDelay = REJOIN_DELAY;
+      options.onMessage({ event: "snapshot", data: parsed.data.snapshot });
+    });
+  });
+  socket.on("connect_error", handleConnectionLoss);
+  socket.on("disconnect", (reason) => {
+    if (reason === "io server disconnect") reconnect();
+    else if (reason !== "io client disconnect") handleConnectionLoss();
+  });
+  socket.on("patch", (data) => {
+    if (!isOpen()) return;
+    const parsed = BoardPatchBroadcastSchema.safeParse(data);
+    if (parsed.success) options.onMessage({ event: "patch", data: parsed.data });
+    else reconnect();
+  });
+
+  function send(patch: BoardPatch): boolean {
+    if (!isOpen()) return false;
+
+    const attempt = connection;
+    socket.timeout(RESPONSE_TIMEOUT).emit("patch", patch, (error, ack) => {
+      if (!isCurrentConnection(attempt)) return;
+      const parsed = error ? undefined : BoardPatchAckSchema.safeParse(ack);
+      if (!parsed?.success) {
+        reconnect();
+        return;
+      }
+
+      const result = parsed.data;
+      if (result.ok) {
+        if (confirmsPatch(patch, result.data)) {
+          options.onMessage({ event: "patch", data: result.data, own: true });
+        } else reconnect();
+      } else if (result.reason === "conflict") {
+        options.onMessage({ event: "conflict", data: { elements: result.elements } });
+      } else if (result.reason === "internal" || result.reason === "not-joined") {
+        reconnect();
+      } else if (result.reason === "file-conflict") {
+        options.onMessage({
+          event: "rejected",
+          reason: result.reason,
+          patch,
+          canonicalFiles: result.files,
+        });
+      } else {
+        options.onMessage({ event: "rejected", reason: result.reason, patch });
+      }
+    });
+    return true;
   }
 
   return {
-    connect,
+    connect: () => socket.connect(),
     isOpen,
     send,
-    waitForResponse,
-    clearResponseTimeout,
-    dispose,
+    dispose() {
+      clearTimeout(rejoinTimer);
+      clearPendingTransport();
+      socket.removeAllListeners();
+      socket.disconnect();
+    },
   };
 }

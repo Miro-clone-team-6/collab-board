@@ -64,7 +64,10 @@ jobs:
       - name: Tests
         run: pnpm test
 
-      - name: Build
+      - name: Board PostgreSQL integration tests
+        run: pnpm --filter api test:boards:postgres
+
+      - name: Build web, API, and Storybook
         run: pnpm build
 
   container-smoke-test:
@@ -78,6 +81,7 @@ jobs:
       POSTGRES_USER: smoke
       POSTGRES_PASSWORD: smoke-ci-only
       POSTGRES_DB: collab_smoke
+      JWT_ACCESS_SECRET: smoke-ci-only-access-secret-32-chars
       SMOKE_WEB_PORT: "13000"
 
     steps:
@@ -90,6 +94,11 @@ jobs:
         with:
           node-version-file: .nvmrc
           package-manager-cache: false
+
+      - name: Install Socket.IO client for smoke test
+        run: |
+          npm install --global "$(node -p 'require("./package.json").packageManager')"
+          pnpm --filter container-smoke install --prod --frozen-lockfile --ignore-scripts
 
       - name: Build container images
         run: docker compose build

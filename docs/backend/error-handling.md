@@ -6,6 +6,7 @@
 | --- | --- |
 | HTTP 4xx Nest | Сохраняются статус и тело |
 | Зарегистрированная `ApplicationError` с 4xx | Публичные `statusCode`, `error` (код), `message` |
+| Зарегистрированная `ApplicationError` с 5xx | Статус и стандартное сообщение без внутренних деталей |
 | Незарегистрированная ошибка приложения | Безопасный 500 |
 | HTTP 5xx или неожиданное исключение | Статус и стандартное сообщение без внутренних деталей |
 
@@ -30,4 +31,15 @@ export class UserNotFoundError extends ApplicationError {
 В `src/errors/application-error-statuses.ts` добавляется
 `["USER_NOT_FOUND", HttpStatus.NOT_FOUND]`. Сценарий выбрасывает
 `new UserNotFoundError()`. Сообщение публично, техническая причина передаётся
-через `cause`. Сейчас таблица пуста: ошибок бизнес-модулей ещё нет.
+через `cause`. Таблица `applicationErrorStatuses` определяет HTTP-статусы
+ошибок модулей. Для досок `BOARD_NOT_FOUND` соответствует 404,
+`BOARD_FORBIDDEN` — 403, а `BOARD_BUSY` — 503.
+
+`BoardsRepository` преобразует подтверждённые ошибки ожидания блокировок и
+таймаутов Prisma при изменении доски в `BOARD_BUSY`. Клиент получает
+`{"statusCode":503,"message":"Service Unavailable"}` и может повторить запрос
+позже. Остальные ошибки обрабатываются общим фильтром.
+
+Отказ guard'а ошибкой приложения не является: `AccessTokenGuard` бросает
+`UnauthorizedException` самого Nest, потому что это решение HTTP-слоя,
+а не сценария.

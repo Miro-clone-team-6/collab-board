@@ -21,7 +21,16 @@ const httpEnvironment = z.object({
     )
     .pipe(z.array(origin))
     .optional(),
+  TRUST_PROXY: z.string().optional(),
 });
+
+function toTrustProxy(value: string | undefined): boolean | number | string {
+  if (value === undefined || value === "false") return false;
+  if (value === "true") return true;
+  if (/^\d+$/.test(value)) return Number(value);
+
+  return value;
+}
 
 export function readHttpConfig(environment: NodeJS.ProcessEnv) {
   const result = httpEnvironment.safeParse(environment);
@@ -30,13 +39,14 @@ export function readHttpConfig(environment: NodeJS.ProcessEnv) {
     throw new Error(`Invalid HTTP configuration: ${fields.join(", ")}`);
   }
 
-  const { NODE_ENV, PORT, ALLOWED_ORIGINS } = result.data;
+  const { NODE_ENV, PORT, ALLOWED_ORIGINS, TRUST_PROXY } = result.data;
   return {
     port: PORT,
     isProduction: NODE_ENV === "production",
     allowedOrigins:
       ALLOWED_ORIGINS ??
       (NODE_ENV === "production" ? [] : ["http://localhost:3000", "http://127.0.0.1:3000"]),
+    trustProxy: toTrustProxy(TRUST_PROXY),
   };
 }
 

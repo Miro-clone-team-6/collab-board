@@ -32,7 +32,7 @@ FROM dependencies AS build
 # Исходники для сборки
 COPY --from=prepare --chown=node:node /pruned/full/ ./
 
-# Адрес API для проксирования через Next.js
+# Внутренний адрес API для проксирования REST и WebSocket через Next.js
 ARG API_INTERNAL_URL=http://api:3001
 ENV API_INTERNAL_URL=${API_INTERNAL_URL}
 

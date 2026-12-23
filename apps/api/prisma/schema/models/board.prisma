@@ -1,0 +1,17 @@
+model Board {
+  id          String    @id @default(uuid())
+  title       String
+  ownerId     String
+  deletedAt   DateTime?
+  deletedById String?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  owner     User          @relation("BoardOwner", fields: [ownerId], references: [id], onDelete: Restrict)
+  deletedBy User?         @relation("BoardDeletedBy", fields: [deletedById], references: [id], onDelete: SetNull)
+  members   BoardMember[]
+  invites   BoardInvite[]
+
+  @@index([ownerId, deletedAt])
+  @@map("boards")
+}

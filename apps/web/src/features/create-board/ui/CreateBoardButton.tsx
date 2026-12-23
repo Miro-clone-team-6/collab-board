@@ -1,12 +1,16 @@
 "use client";
 
+import { Button } from "@packages/ui/components";
 import { Plus } from "lucide-react";
-import { Button } from "@/shared/ui/button";
 
 export function CreateBoardButton() {
   // Заглушка до появления API.
   return (
-    <Button onClick={() => window.alert("Создание доски появится позже")}>
+    <Button
+      className="w-full"
+      size="lg"
+      onClick={() => window.alert("Создание доски появится позже")}
+    >
       <Plus className="size-4" />
       Новая доска
     </Button>

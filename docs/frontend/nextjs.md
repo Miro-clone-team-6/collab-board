@@ -15,8 +15,14 @@
 а экран собирается в слайсе страницы из виджетов, фич и сущностей:
 
 ```text
-app/boards/page.tsx → src/_pages/boards → widgets/header, widgets/board-list → entities/board
+app/(app)/boards/page.tsx → src/_pages/boards → widgets/sidebar, widgets/navbar, widgets/board-list → entities/board
 ```
+
+Публичные роуты входа и регистрации лежат в `app/login/` и `app/register/`.
+Защищённые экраны собраны в группе `app/(app)/`: скобки не входят в URL.
+Внутри группы: `/` (`page.tsx`), `/boards`, `/board`, `/settings` и
+`/settings/notifications`. Общий `layout.tsx` группы оборачивает эти страницы
+в `RequireAuth`. Гейт читает query `me`.
 
 `app/layout.tsx` подключает глобальные стили (`src/_app/styles/globals.css`) и провайдеры
 `AppProviders` из `src/_app/entrypoint/`: тему `next-themes` и `QueryClient` TanStack Query.
@@ -35,15 +41,30 @@ app/boards/page.tsx → src/_pages/boards → widgets/header, widgets/board-list
 Серверный код слайса экспортируется из отдельного `index.server.ts`. Если смешать его
 с клиентским в `index.ts`, импорт слайса из клиентского компонента ломает сборку.
 
-`BoardsPage` — серверный компонент. `HomePage` целиком клиентский из-за `useQuery`
-health-запроса: это заглушка, а не образец.
+`BoardsPage` — серверный компонент. Группа `(app)` при этом не делает весь экран
+серверным: `RequireAuth` в `app/(app)/layout.tsx` — клиентская граница, он читает
+query `me`. `LoginPage` и `RegisterPage` без `"use client"`: они только собирают
+форму и клиентский гейт `RedirectIfAuthenticated`. `HomePage` целиком клиентский
+из-за `useQuery` health-запроса: это заглушка, а не образец.
 
 ## Запросы к API
 
-`next.config.ts` проксирует `/api/*` на адрес из `API_INTERNAL_URL`, затем
-из `NEXT_PUBLIC_API_URL`, с резервным адресом `http://localhost:3001`. При сборке
-Docker-образа используется `http://api:3001`. Клиент обращается к своему origin
-по относительному пути (`/api/v1/health`), поэтому CORS не нужен.
+`next.config.ts` направляет `/api/*` в NestJS и проксирует WebSocket Upgrade
+с `/board-sync` на путь Engine.IO `/board-sync/`. Socket.IO в браузере использует
+origin страницы. Публичный путь без конечного слеша проходит через правило rewrite
+без перенаправления Next.js.
+
+`API_INTERNAL_URL` задаёт адрес NestJS со стороны Next.js. Локально по умолчанию
+это `http://localhost:3001`. Compose и релизная сборка передают
+`http://api:3001` как аргумент сборки web-образа. Standalone сохраняет адрес
+в конфигурации при сборке, поэтому для смены адреса нужно пересобрать web-образ.
+`NEXT_PUBLIC_API_URL` поддерживается как резервное значение для старых локальных настроек.
+
+Для внешнего HTTPS развертывание должно направлять HTTP и WebSocket Upgrade
+на порт web через TLS-прокси. Редактор на HTTPS-странице автоматически использует
+`wss://` с тем же хостом и портом. Добавьте публичный origin HTTPS-страницы в `ALLOWED_ORIGINS` API. Базовый Compose
+публикует HTTP на loopback. Для локального запуска список origins берётся из корневого
+`.env`, созданного по `.env.example`.
 
 Пакеты монорепозитория web берёт из исходников: Next компилирует их по списку
 `transpilePackages` в `next.config.ts`. Новый пакет, который импортирует web,
@@ -55,18 +76,19 @@ Docker-образа используется `http://api:3001`. Клиент о�
 
 | Путь | Назначение |
 | --- | --- |
-| `app/` | Роуты Next: `layout.tsx`, `page.tsx`, `boards/page.tsx` |
+| `app/` | Роуты Next: `layout.tsx`, `login/`, `register/`, группа `(app)/` с `page.tsx`, `boards/`, `board/`, `settings/` |
 | `src/` | Слои FSD |
-| `next.config.ts` | Прокси `/api/*`, `transpilePackages`, `typedRoutes` |
+| `next.config.ts` | Прокси `/api/*` и `/board-sync`, `transpilePackages`, `typedRoutes` |
 | `tsconfig.json` | Алиас `@/*` → `src/*` |
 | `postcss.config.mjs` | Реэкспорт PostCSS-конфига из `@packages/ui` |
 | `steiger.config.ts` | Правила FSD для `pnpm lint:fsd` |
-| `.env.example` | `NEXT_PUBLIC_API_URL` — адрес API для прокси; `NEXT_PUBLIC_APP_URL` в коде пока не используется |
+| `.env.example` | `API_INTERNAL_URL` задаёт адрес API для прокси Next.js |
 
 ## Добавить страницу
 
 1. Создать слайс `src/_pages/<name>/`: компонент в `ui/<Name>Page.tsx`, экспорт в `index.ts`.
-2. Создать роут `app/<route>/page.tsx` с реэкспортом:
+2. Создать роут с реэкспортом. Защищённая страница — в `app/(app)/<route>/page.tsx`,
+   публичная — в `app/<route>/page.tsx`:
 
    ```tsx
    export { BoardsPage as default } from "@/_pages/boards";
@@ -81,7 +103,7 @@ Docker-образа используется `http://api:3001`. Клиент о�
 (условный пример, такого роута ещё нет):
 
 ```tsx
-// app/boards/[id]/page.tsx
+// app/(app)/boards/[id]/page.tsx
 import { BoardWorkspacePage } from "@/_pages/board-workspace";
 
 export default async function Page(props: PageProps<"/boards/[id]">) {

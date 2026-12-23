@@ -5,12 +5,12 @@
   "type": "module",
   "scripts": {
     "dev": "nest start --watch",
-    "dev:board-sync": "pnpm build && node dist/board-sync.js",
     "build": "nest build",
     "postinstall": "prisma generate",
     "start": "nest start",
     "typecheck": "tsc --noEmit",
-    "test": "pnpm --workspace-root build:api && node --test --test-reporter=spec test/*.test.mjs",
+    "test": "node --test --test-reporter=spec test/*.test.mjs",
+    "test:boards:postgres": "node --test --test-reporter=spec test/integration/boards.postgres.test.mjs",
     "db:generate": "prisma generate",
     "db:migrate:dev": "prisma migrate dev",
     "db:migrate:deploy": "prisma migrate deploy",
@@ -20,10 +20,14 @@
     "@nestjs/common": "^12.4.2",
     "@nestjs/config": "^12.1.1",
     "@nestjs/core": "^12.4.2",
+    "@nestjs/jwt": "^12.0.5",
     "@nestjs/platform-express": "^12.4.2",
-    "@nestjs/platform-ws": "12.4.2",
+    "@nestjs/platform-socket.io": "12.4.2",
+    "@nestjs/schedule": "^12.0.4",
     "@nestjs/swagger": "^12.1.1",
+    "@nestjs/throttler": "^6.8.0",
     "@nestjs/websockets": "12.4.2",
+    "@node-rs/argon2": "^2.2.2",
     "@packages/contracts": "workspace:^",
     "@prisma/adapter-pg": "7.10.1",
     "@prisma/client": "7.10.1",
@@ -33,6 +37,7 @@
     "nestjs-zod": "5.6.0",
     "reflect-metadata": "^0.2.2",
     "rxjs": "^7.8.1",
+    "socket.io": "^4.8.4",
     "zod": "catalog:"
   },
   "devDependencies": {
@@ -44,6 +49,7 @@
     "@types/express": "^5.0.0",
     "@types/node": "catalog:",
     "prisma": "7.10.1",
+    "socket.io-client": "catalog:",
     "tsx": "^4.23.15",
     "typescript": "catalog:"
   }
