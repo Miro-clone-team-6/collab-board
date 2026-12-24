@@ -6,4 +6,5 @@
 
 | Документ | Содержание |
 | --- | --- |
+| [Подготовить VPS](vps-bootstrap.md) | Установка Docker, swap, пользователя `deploy`, каталогов и UFW |
 | [Caddy reverse proxy](caddy-reverse-proxy.md) | Сети `develop-edge` и `staging-edge`, `.env`, выкладка и диагностика Caddy |
