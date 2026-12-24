@@ -10,6 +10,7 @@
 | [0021-websocket-and-integration](0021-websocket-and-integration.md) | Socket.IO в основном NestJS API для синхронизации досок | 💬 Предложено, реализовано |
 | [0022-board-event-sourcing](0022-board-event-sourcing.md) | Event Sourcing для содержимого доски: лог в PostgreSQL, снапшоты, `opId` | 💬 Предложено, не реализовано |
 | [0023-access-token-memory-store](0023-access-token-memory-store.md) | Access-токен в памяти через Zustand | ✅ Принято, да |
+| [0071-vps-and-docker-compose](0071-vps-and-docker-compose.md) | Деплой на VPS с Docker Compose | ✅ Принято, реализовано частично |
 
 ADR содержит контекст, решение, рассмотренные альтернативы и последствия.
 Инструкции и устройство кода находятся в разделах соответствующих частей системы.
