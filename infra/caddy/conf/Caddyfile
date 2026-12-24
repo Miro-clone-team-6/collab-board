@@ -1,0 +1,34 @@
+{
+	email {$ACME_EMAIL}
+	servers {
+		protocols h1 h2
+	}
+}
+
+(environment_routes) {
+	@blocked path /board-sync /board-sync/*
+	handle @blocked {
+		respond 404
+	}
+
+	@api path /api /api/*
+	handle @api {
+		reverse_proxy {args[0]}
+	}
+
+	handle {
+		reverse_proxy {args[1]}
+	}
+
+	handle_errors 502 503 504 {
+		respond 503
+	}
+}
+
+{$DEVELOP_DOMAIN} {
+	import environment_routes develop-api:3001 develop-web:3000
+}
+
+{$STAGING_DOMAIN} {
+	import environment_routes staging-api:3001 staging-web:3000
+}

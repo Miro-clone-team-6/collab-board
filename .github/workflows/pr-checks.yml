@@ -119,3 +119,30 @@ jobs:
       - name: Remove temporary stack and volume
         if: always() && steps.checkout.outcome == 'success'
         run: docker compose down -v
+
+  caddy-config-check:
+    name: Caddy config check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+
+    env:
+      DEVELOP_DOMAIN: develop.example.test
+      STAGING_DOMAIN: staging.example.test
+      ACME_EMAIL: ops@example.test
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Validate Caddy Compose file
+        run: docker compose -f infra/caddy/compose.yml config -q
+
+      - name: Validate Caddyfile
+        run: |
+          docker run --rm \
+            -e DEVELOP_DOMAIN \
+            -e STAGING_DOMAIN \
+            -e ACME_EMAIL \
+            -v "$PWD/infra/caddy/conf:/etc/caddy:ro" \
+            caddy:2.10.2-alpine \
+            caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile

@@ -1,0 +1,32 @@
+name: collab-board-caddy
+
+services:
+  caddy:
+    image: caddy:2.10.2-alpine
+    restart: unless-stopped
+    ports:
+      - "80:80/tcp"
+      - "443:443/tcp"
+    environment:
+      DEVELOP_DOMAIN: ${DEVELOP_DOMAIN:?Set DEVELOP_DOMAIN in .env}
+      STAGING_DOMAIN: ${STAGING_DOMAIN:?Set STAGING_DOMAIN in .env}
+      ACME_EMAIL: ${ACME_EMAIL:?Set ACME_EMAIL in .env}
+    volumes:
+      - ./conf:/etc/caddy:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    networks:
+      - develop-edge
+      - staging-edge
+
+volumes:
+  caddy_data:
+  caddy_config:
+
+networks:
+  develop-edge:
+    external: true
+    name: develop-edge
+  staging-edge:
+    external: true
+    name: staging-edge
