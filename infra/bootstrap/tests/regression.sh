@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 
 # Mocks and variables are consumed by functions sourced below.
-# shellcheck disable=SC2329,SC2034
+# shellcheck disable=SC2317,SC2329,SC2034
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"

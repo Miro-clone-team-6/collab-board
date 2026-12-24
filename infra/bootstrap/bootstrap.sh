@@ -557,7 +557,7 @@ main() {
   detect_ssh_ports
   validate_existing_state
   validate_docker_apt
-  validate_swap_state
+  validate_swap_state "$SWAPFILE" "$FSTAB"
   validate_ufw_state
   if (( PREFLIGHT_ONLY )); then
     if command -v curl >/dev/null; then
@@ -570,10 +570,10 @@ main() {
   fi
   install_base_packages
   check_registry
-  install_docker
-  configure_docker_logging
-  configure_swap
-  configure_deploy_user
+  install_docker ""
+  configure_docker_logging "$DAEMON_JSON"
+  configure_swap "$SWAPFILE" "$FSTAB"
+  configure_deploy_user "$DEPLOY_HOME/.ssh/authorized_keys"
   create_directories
   configure_ufw
   self_check
