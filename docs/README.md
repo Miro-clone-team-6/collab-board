@@ -11,7 +11,7 @@
 | [Архитектура](architecture.md) | Границы приложений и правила зависимостей |
 | [Backend](backend/README.md) | NestJS, конфигурация, HTTP, ошибки и база данных |
 | [Frontend](frontend/README.md) | Next.js, FSD, данные и стили |
-| [Развёртывание](deployment/README.md) | Ручная эксплуатация инфраструктуры и Caddy на VPS |
+| [Развёртывание](deployment/README.md) | Подготовка VPS, ручная эксплуатация инфраструктуры и Caddy |
 | [Решения](decisions/README.md) | Принятые решения и их обоснования |
 | [Pull Request](pull-request.md) | Коммиты и подготовка изменений |
 | [Spec Kit](spec-kit.md) | Установка и работа по спецификациям |
