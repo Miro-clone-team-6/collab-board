@@ -126,11 +126,13 @@ jobs:
         if: always() && steps.checkout.outcome == 'success'
         run: docker compose down -v
 
+  # Проверяет конфиги Caddy без запуска стека и без реальных доменов.
   caddy-config-check:
     name: Caddy config check
     runs-on: ubuntu-24.04
     timeout-minutes: 5
 
+    # Тестовые значения обязательных переменных из infra/caddy/compose.yml и Caddyfile.
     env:
       DEVELOP_DOMAIN: develop.example.test
       STAGING_DOMAIN: staging.example.test
@@ -143,6 +145,7 @@ jobs:
       - name: Validate Caddy Compose file
         run: docker compose -f infra/caddy/compose.yml config -q
 
+      # Монтируем conf как read-only, чтобы проверить синтаксис тем же образом, что и на VPS.
       - name: Validate Caddyfile
         run: |
           docker run --rm \
@@ -152,3 +155,33 @@ jobs:
             -v "$PWD/infra/caddy/conf:/etc/caddy:ro" \
             caddy:2.10.2-alpine \
             caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
+
+  # Проверяет серверный Compose для develop и staging без сборки и запуска контейнеров.
+  server-compose-check:
+    name: Server Compose check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      # Подставляем тестовые значения и фиктивные digest для обоих окружений.
+      - name: Validate server Compose for develop and staging
+        run: |
+          for env_name in develop staging; do
+            COMPOSE_PROJECT_NAME="collab-board-${env_name}" \
+            EDGE_NETWORK="${env_name}-edge" \
+            WEB_EDGE_ALIAS="${env_name}-web" \
+            API_EDGE_ALIAS="${env_name}-api" \
+            POSTGRES_USER="collab_${env_name}" \
+            POSTGRES_PASSWORD="ci-only-password" \
+            POSTGRES_DB="collab_board_${env_name}" \
+            JWT_ACCESS_SECRET="ci-only-access-secret-at-least-32-chars" \
+            ALLOWED_ORIGINS="https://${env_name}.example.test" \
+            TRUST_PROXY="1" \
+            WEB_IMAGE="ghcr.io/miro-clone-team-6/collab-board-web@sha256:0000000000000000000000000000000000000000000000000000000000000000" \
+            API_IMAGE="ghcr.io/miro-clone-team-6/collab-board-api@sha256:0000000000000000000000000000000000000000000000000000000000000000" \
+            MIGRATOR_IMAGE="ghcr.io/miro-clone-team-6/collab-board-migrator@sha256:0000000000000000000000000000000000000000000000000000000000000000" \
+              docker compose -f infra/compose/docker-compose.yml --profile migrate config -q
+          done
