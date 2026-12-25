@@ -42,6 +42,7 @@ const ExcalidrawEditor = memo(function ExcalidrawEditor({
   onConnectionChange: (status: BoardConnectionStatus) => void;
 }) {
   const [api, setApi] = useState<ExcalidrawImperativeAPI | null>(null);
+  const [canEdit, setCanEdit] = useState(false);
   const { resolvedTheme } = useTheme();
   const containerRef = useRef<HTMLDivElement>(null);
   const room = useRef<ReturnType<typeof connectExcalidrawRoom> | null>(null);
@@ -51,7 +52,12 @@ const ExcalidrawEditor = memo(function ExcalidrawEditor({
 
   useEffect(() => {
     if (!api) return;
-    const activeRoom = connectExcalidrawRoom(boardId, api, (status) => reportConnection(status));
+    const activeRoom = connectExcalidrawRoom(
+      boardId,
+      api,
+      (status) => reportConnection(status),
+      setCanEdit,
+    );
     room.current = activeRoom;
     return () => {
       activeRoom.dispose();
@@ -78,7 +84,7 @@ const ExcalidrawEditor = memo(function ExcalidrawEditor({
   }, [api]);
 
   const addSticky = useCallback(() => {
-    if (!api) return;
+    if (!api || !room.current?.canEdit()) return;
     const state = api.getAppState();
     const center = viewportCoordsToSceneCoords(
       { clientX: state.offsetLeft + state.width / 2, clientY: state.offsetTop + state.height / 2 },
@@ -113,7 +119,7 @@ const ExcalidrawEditor = memo(function ExcalidrawEditor({
           // Keep the custom button out of the narrow row of drawing tools.
           isMobile && "pointer-events-auto absolute top-16 left-0",
         )}
-        disabled={!api}
+        disabled={!canEdit}
         onSelect={addSticky}
         title="Добавить стикер"
       >
@@ -140,7 +146,7 @@ const ExcalidrawEditor = memo(function ExcalidrawEditor({
         </svg>
       </Button>
     ),
-    [api, addSticky],
+    [canEdit, addSticky],
   );
 
   return (
@@ -151,6 +157,7 @@ const ExcalidrawEditor = memo(function ExcalidrawEditor({
         langCode="ru-RU"
         theme={resolvedTheme === "dark" ? "dark" : "light"}
         handleKeyboardGlobally={false}
+        viewModeEnabled={!canEdit}
         renderTopRightUI={renderTopRightUI}
       />
     </div>

@@ -25,7 +25,9 @@ type TransportOptions = {
   boardId: BoardId;
   onMessage: (message: ServerMessage) => void;
   onReconnect: () => void;
-  onJoinRejected: (reason: JoinFailure | "unauthorized" | "refresh-failed") => void;
+  onJoinRejected: (
+    reason: JoinFailure | "unauthorized" | "refresh-failed" | "edit-forbidden",
+  ) => void;
 };
 
 function confirmsPatch(patch: BoardPatch, data: BoardSnapshot): boolean {
@@ -108,7 +110,7 @@ export function createTransport(options: TransportOptions) {
     socket.disconnect();
   }
 
-  function rejectConnection(reason: JoinFailure | "unauthorized") {
+  function rejectConnection(reason: JoinFailure | "unauthorized" | "edit-forbidden") {
     if (reason !== "capacity") stopped = true;
     disconnect();
     options.onJoinRejected(reason);
@@ -190,7 +192,7 @@ export function createTransport(options: TransportOptions) {
       joined = true;
       refreshedBeforeJoin = false;
       rejoinDelay = REJOIN_DELAY;
-      options.onMessage({ event: "snapshot", data: parsed.data.snapshot });
+      options.onMessage({ event: "snapshot", role: parsed.data.role, data: parsed.data.snapshot });
     });
   });
   socket.on("connect_error", (error) => {
@@ -254,10 +256,11 @@ export function createTransport(options: TransportOptions) {
         } else reconnect();
       } else if (result.reason === "conflict") {
         options.onMessage({ event: "conflict", data: { elements: result.elements } });
+      } else if (result.reason === "forbidden") {
+        rejectConnection("edit-forbidden");
       } else if (
         result.reason === "internal" ||
         result.reason === "not-joined" ||
-        result.reason === "forbidden" ||
         result.reason === "busy"
       ) {
         reconnect();

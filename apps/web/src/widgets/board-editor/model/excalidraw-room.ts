@@ -3,6 +3,7 @@ import type { ExcalidrawElement } from "@excalidraw/excalidraw/element/types";
 import type { BinaryFiles, ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 import {
   BOARD_SYNC_MAX_MESSAGE_BYTES,
+  type BoardAccessRole,
   type BoardFile,
   type BoardId,
   BoardPatchSchema,
@@ -21,9 +22,11 @@ export function connectExcalidrawRoom(
   boardId: BoardId,
   api: ExcalidrawImperativeAPI,
   setConnection: (status: BoardConnectionStatus) => void,
+  setCanEdit: (allowed: boolean) => void,
 ) {
   let ready = false;
-  let hasSnapshot = false;
+  let role: BoardAccessRole | undefined;
+  let parkedDrafts: ExcalidrawElement[] = [];
   let sendTimer: ReturnType<typeof setTimeout> | undefined;
   let refusal: LocalRefusal | undefined;
   const blockedElements = new Map<string, ExcalidrawElement>();
@@ -37,10 +40,15 @@ export function connectExcalidrawRoom(
     onMessage: applyMessage,
     onReconnect: handleReconnect,
     onJoinRejected: (reason) => {
-      if (reason === "refresh-failed") setConnection(reason);
+      suspendEditing();
+      if (reason === "refresh-failed" || reason === "edit-forbidden") setConnection(reason);
       else setConnection(reason === "capacity" ? "join-capacity" : "join-rejected");
     },
   });
+
+  function canEdit() {
+    return ready && (role === "owner" || role === "editor");
+  }
 
   // Черновики читаются с локальными ID файлов. Подстановка сетевых ID выполняется после
   // приёма канонических файлов, который может выявить коллизию.
@@ -97,6 +105,7 @@ export function connectExcalidrawRoom(
     files: BinaryFiles,
     retriedDeletion = false,
   ) {
+    if (!canEdit()) return;
     try {
       const patch = { changes: revisionState.preparePatch(elements, retriedDeletion), files };
       if (
@@ -118,10 +127,10 @@ export function connectExcalidrawRoom(
   }
 
   function scheduleSend() {
-    if (!ready || revisionState.hasPending() || sendTimer !== undefined) return;
+    if (!canEdit() || revisionState.hasPending() || sendTimer !== undefined) return;
     sendTimer = setTimeout(() => {
       sendTimer = undefined;
-      if (!ready || revisionState.hasPending() || !transport.isOpen()) return;
+      if (!canEdit() || revisionState.hasPending() || !transport.isOpen()) return;
       const drafts = readDrafts().map(fileSync.toWire);
       const first = drafts.find((draft) => !isBlocked(draft));
       // Связанные изменения стикера и текста всегда отправляются одним пакетом.
@@ -172,28 +181,60 @@ export function connectExcalidrawRoom(
     // Протокол сохраняет поля Excalidraw без преобразования; тип редактора нужен здесь.
     const elements = message.data.elements as VersionedElement[];
     if (message.event === "snapshot") {
-      const local = hasSnapshot ? readDrafts() : [];
+      const local = role === "viewer" ? parkedDrafts : role ? readDrafts() : [];
+      if (message.role === "viewer" && role && role !== "viewer") {
+        // Сохраняем также изображения, у которых оставалось отправить только файл.
+        const confirmed = revisionState.getConfirmedElements();
+        const files = fileSync.getFilesToSend(confirmed);
+        const draftIds = new Set(local.map(({ id }) => id));
+        for (const element of confirmed) {
+          if (
+            element.type === "image" &&
+            element.fileId &&
+            files[element.fileId] &&
+            !draftIds.has(element.id)
+          ) {
+            local.push(fileSync.toEditor(element));
+          }
+        }
+      }
       fileSync.reset();
       fileSync.applyFiles(message.data.files);
       for (const id of Object.keys(message.data.files)) blockedFiles.delete(id);
       revisionState.applySnapshot(elements);
 
       const expected = revisionState.expectedElements();
-      const drafts = local
-        .map(fileSync.toWire)
-        .filter((draft) => !sameElement(draft, expected.get(draft.id)));
-      render(drafts);
-      if (hasSnapshot) api.history.clear();
+      const localWire = local.map(fileSync.toWire);
+      const keepLocalFiles = role === "viewer" || message.role === "viewer";
+      const draftFiles = keepLocalFiles ? fileSync.getFilesToSend(localWire) : {};
+      const drafts = localWire.filter(
+        (draft) =>
+          !sameElement(draft, expected.get(draft.id)) ||
+          (draft.type === "image" && draft.fileId && draftFiles[draft.fileId]),
+      );
+      const hadSnapshot = role !== undefined;
 
-      hasSnapshot = true;
+      role = message.role;
       ready = true;
+      const editable = canEdit();
+      render(editable ? drafts : []);
+      if (hadSnapshot) api.history.clear();
+      setCanEdit(editable);
+      if (!editable) {
+        // ID редактора сохраняют привязку к локальным файлам при сетевых коллизиях.
+        parkedDrafts = drafts.map(fileSync.toEditor);
+        setConnection(parkedDrafts.length ? "view-only-drafts" : "view-only");
+        return;
+      }
+      parkedDrafts = [];
+      for (const file of Object.values(draftFiles)) blockedFiles.set(file.id, file);
       if (drafts.length > 0) markBlocked(drafts, refusal ?? "interrupted");
       else setConnection(blockedFiles.size > 0 && refusal ? refusal : "connected");
       scheduleSend();
       return;
     }
 
-    const local = readDrafts();
+    const local = canEdit() ? readDrafts() : [];
     const own = message.event === "patch" && (message.own ?? false);
     if (message.event === "patch") {
       // Если входящий файл занял ID локального изображения в полёте, сохраняем
@@ -245,23 +286,31 @@ export function connectExcalidrawRoom(
     scheduleSend();
   }
 
-  function handleReconnect() {
+  function suspendEditing() {
     ready = false;
+    setCanEdit(false);
     revisionState.clearPending();
     clearTimeout(sendTimer);
     sendTimer = undefined;
+  }
+
+  function handleReconnect() {
+    suspendEditing();
     setConnection("reconnecting");
   }
 
   const unsubscribe = api.onChange(scheduleSend);
+  setCanEdit(false);
   transport.connect();
   return {
+    canEdit,
     retry() {
       if (!ready) {
         setConnection("connecting");
         transport.connect();
         return;
       }
+      if (!canEdit()) return;
       blockedElements.clear();
       blockedFiles.clear();
       refusal = undefined;

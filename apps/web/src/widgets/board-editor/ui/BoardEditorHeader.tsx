@@ -26,6 +26,24 @@ const connectionIndicator: Record<
     color: "bg-muted-foreground",
   },
   connected: { label: "Доска подключена", shortLabel: "Подключено", color: "bg-success" },
+  "view-only": {
+    label: "Только просмотр",
+    shortLabel: "Только просмотр",
+    color: "bg-muted-foreground",
+  },
+  "view-only-drafts": {
+    label:
+      "Только просмотр. Несохранённые правки доступны в этой вкладке после возврата права редактирования",
+    shortLabel: "Только просмотр",
+    color: "bg-warning",
+    hasDetails: true,
+  },
+  "edit-forbidden": {
+    label: "Право редактирования отозвано. Неотправленные правки остаются в этой вкладке",
+    shortLabel: "Нет права редактирования",
+    color: "bg-destructive",
+    hasDetails: true,
+  },
   syncing: { label: "Синхронизация правок", shortLabel: "Сохранение", color: "bg-primary" },
   reconnecting: {
     label: "Соединение с доской восстанавливается",
@@ -110,7 +128,9 @@ export function BoardEditorHeader({
     <>
       <span aria-hidden="true" className={cn("size-2 shrink-0 rounded-full", color)} />
       <span className="truncate sm:hidden">{shortLabel}</span>
-      <span className="hidden truncate sm:inline">{label}</span>
+      <span className="hidden truncate sm:inline">
+        {connection === "view-only-drafts" ? shortLabel : label}
+      </span>
     </>
   );
   const statusClassName =

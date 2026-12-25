@@ -52,7 +52,7 @@ const file = {
 };
 const files = { [file.id]: file };
 
-function setup(t, initial = []) {
+function setup(t, initial = [], initialRole = "owner") {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   let options;
   let onChange;
@@ -92,18 +92,26 @@ function setup(t, initial = []) {
     options = callbacks;
     return transport;
   };
-  const room = connectExcalidrawRoom("room", api, (status) => statuses.push(status));
+  const permissions = [];
+  const room = connectExcalidrawRoom(
+    "room",
+    api,
+    (status) => statuses.push(status),
+    (allowed) => permissions.push(allowed),
+  );
   delete globalThis[transportKey];
   t.after(room.dispose);
 
-  function snapshot(elements, files = {}) {
-    options.onMessage({ event: "snapshot", data: { elements, files } });
+  function snapshot(elements, files = {}, role = "owner") {
+    options.onMessage({ event: "snapshot", role, data: { elements, files } });
   }
-  snapshot(initial);
+  if (initialRole) snapshot(initial, {}, initialRole);
   return {
     addFiles,
     sent,
     statuses,
+    permissions,
+    canEdit: room.canEdit,
     snapshot,
     transport,
     getScene: () => scene,
@@ -119,6 +127,93 @@ function setup(t, initial = []) {
     tick: (ms = 60) => t.mock.timers.tick(ms),
   };
 }
+
+for (const role of ["owner", "editor"]) {
+  test(`only a confirmed ${role} can start editing and sending patches`, (t) => {
+    const room = setup(t, [], null);
+    assert.equal(room.canEdit(), false);
+    room.edit([image], { ...files });
+    room.tick();
+    assert.deepEqual(room.sent, []);
+
+    room.snapshot([], {}, role);
+    assert.equal(room.canEdit(), true);
+    assert.equal(room.permissions.at(-1), true);
+    room.edit([image], { ...files });
+    room.tick();
+    assert.deepEqual(room.sent, [{ changes: [{ element: image, baseRevision: null }], files }]);
+  });
+}
+
+test("viewer receives snapshot and patches without sending element or file-only edits", (t) => {
+  const room = setup(t, [{ element: image, revision: 1 }], "viewer");
+  assert.equal(room.canEdit(), false);
+  assert.equal(room.permissions.at(-1), false);
+  assert.deepEqual(room.getScene(), [image]);
+  room.edit([image], { ...files });
+  room.tick();
+  room.edit([image, sticker]);
+  room.retry();
+  room.tick();
+  assert.deepEqual(room.sent, []);
+
+  const incoming = { ...image, x: 100, version: 2 };
+  room.receive({ event: "patch", data: { elements: [{ element: incoming, revision: 2 }], files } });
+  assert.deepEqual(room.getScene(), [incoming]);
+  assert.equal(room.statuses.at(-1), "view-only");
+});
+
+test("downgrade parks pending edits and files while the viewer sees the current server scene", (t) => {
+  const room = setup(t, [{ element: sticker, revision: 1 }], "editor");
+  const draft = { ...sticker, x: 20, version: 2, versionNonce: 1 };
+  room.edit([draft, image], { ...files });
+  room.tick();
+  assert.equal(room.sent.length, 1);
+  room.reconnect();
+  assert.equal(room.permissions.at(-1), false);
+  room.snapshot([{ element: sticker, revision: 1 }], {}, "viewer");
+  assert.equal(room.statuses.at(-1), "view-only-drafts");
+  assert.deepEqual(room.getScene(), [sticker]);
+  room.retry();
+  room.tick();
+  assert.equal(room.sent.length, 1);
+
+  const incoming = { ...sticker, x: 100, version: 2, versionNonce: 2 };
+  room.receive({
+    event: "patch",
+    data: { elements: [{ element: incoming, revision: 2 }], files: {} },
+  });
+  assert.deepEqual(room.getScene(), [incoming]);
+  room.reconnect();
+  room.snapshot([{ element: incoming, revision: 2 }], {}, "editor");
+  room.tick();
+  assert.equal(room.sent.length, 1);
+  assert.deepEqual(room.getScene(), [image, draft]);
+  assert.deepEqual(room.getFiles()[file.id], file);
+
+  room.retry();
+  room.tick();
+  assert.deepEqual(room.sent[1], { changes: [{ element: image, baseRevision: null }], files });
+});
+
+test("a missing file on a confirmed image stays local through a viewer downgrade", (t) => {
+  const entries = [{ element: image, revision: 1 }];
+  const room = setup(t, entries, "editor");
+  room.edit([image], { ...files });
+  room.reconnect();
+  room.snapshot(entries, {}, "viewer");
+  room.tick();
+  assert.equal(room.statuses.at(-1), "view-only-drafts");
+  assert.deepEqual(room.sent, []);
+
+  room.reconnect();
+  room.snapshot(entries, {}, "editor");
+  room.tick();
+  assert.deepEqual(room.sent, []);
+  room.retry();
+  room.tick();
+  assert.deepEqual(room.sent, [{ changes: [], files }]);
+});
 
 test("a permanent file rejection stops retries while later edits and corrected files can sync", (t) => {
   const room = setup(t, [{ element: image, revision: 1 }]);

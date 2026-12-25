@@ -46,7 +46,7 @@ const patchData = { elements: [{ element, revision: 1 }], files: {} };
 const patchAck = { ok: true, data: patchData };
 const boardId = "00000000-0000-4000-8000-000000000001";
 const joinAck = { ok: true, boardId, role: "owner", snapshot };
-const snapshotMessage = { event: "snapshot", data: snapshot };
+const snapshotMessage = { event: "snapshot", role: "owner", data: snapshot };
 const connectPacket = (accessToken = "session-token") => `40${JSON.stringify({ accessToken })}`;
 
 function setup(t) {
@@ -121,7 +121,7 @@ function setup(t) {
     return { socket, sid };
   }
 
-  async function open({ withSnapshot = true, accessToken } = {}) {
+  async function open({ withSnapshot = true, accessToken, role = "owner" } = {}) {
     const { socket, sid } = handshake(accessToken);
     socket.receive(`40${JSON.stringify({ sid })}`);
     await setImmediate();
@@ -131,7 +131,7 @@ function setup(t) {
       { boardId },
     ]);
     assert.equal(transport.isOpen(), false);
-    if (withSnapshot) socket.acknowledge(socket.joinPacket, joinAck);
+    if (withSnapshot) socket.acknowledge(socket.joinPacket, { ...joinAck, role });
     await setImmediate();
     assert.equal(transport.isOpen(), withSnapshot);
     return socket;
@@ -195,8 +195,22 @@ test("an expired reconnect shares HTTP refresh and joins again with the new toke
   assert.equal(refreshRequests, 1);
   assert.deepEqual(authorize, ["Bearer session-token", "Bearer renewed-token"]);
   assert.equal(sockets.length, 3);
-  await open({ accessToken: "renewed-token" });
-  assert.deepEqual(messages, [snapshotMessage, snapshotMessage]);
+  await open({ accessToken: "renewed-token", role: "viewer" });
+  assert.deepEqual(messages, [snapshotMessage, { ...snapshotMessage, role: "viewer" }]);
+});
+
+test("a forbidden patch stops the connection without reconnecting", async (t) => {
+  const { transport, sockets, onJoinRejected, onReconnect, open, advance } = setup(t);
+  const wire = await open();
+  assert.equal(transport.send(patch), true);
+  wire.acknowledge(wire.sent.at(-1), { ok: false, reason: "forbidden" });
+  await setImmediate();
+  await advance(responseTimeout + reconnectDelay);
+  assert.equal(wire.closed, true);
+  assert.equal(transport.isOpen(), false);
+  assert.deepEqual(onJoinRejected.mock.calls[0].arguments, ["edit-forbidden"]);
+  assert.equal(onReconnect.mock.callCount(), 0);
+  assert.equal(sockets.length, 1);
 });
 
 test("dispose during refresh discards a late reconnect without cancelling the shared refresh", async (t) => {
