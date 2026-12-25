@@ -6,9 +6,16 @@ import {
   BoardPatchBroadcastSchema,
   type BoardSnapshot,
   type BoardSyncClientEvents,
+  BoardSyncConnectErrorSchema,
   type BoardSyncServerEvents,
 } from "@packages/contracts";
 import { io, type Socket } from "socket.io-client";
+import {
+  type AccessSession,
+  getAccessSession,
+  subscribeAccessSession,
+} from "@/shared/api/access-token";
+import { refreshSession } from "@/shared/api/refresh-session";
 import type { JoinFailure, ServerMessage } from "./types";
 
 const RESPONSE_TIMEOUT = 5_000;
@@ -18,7 +25,7 @@ type TransportOptions = {
   boardId: BoardId;
   onMessage: (message: ServerMessage) => void;
   onReconnect: () => void;
-  onJoinRejected: (reason: JoinFailure) => void;
+  onJoinRejected: (reason: JoinFailure | "unauthorized" | "refresh-failed") => void;
 };
 
 function confirmsPatch(patch: BoardPatch, data: BoardSnapshot): boolean {
@@ -42,6 +49,12 @@ function confirmsPatch(patch: BoardPatch, data: BoardSnapshot): boolean {
 }
 
 export function createTransport(options: TransportOptions) {
+  const { generation } = getAccessSession();
+  let attemptedSession: AccessSession | undefined;
+  let expiredAttempt: AccessSession | undefined;
+  let refreshing = false;
+  let refreshedBeforeJoin = false;
+  let stopped = false;
   const socket: Socket<BoardSyncServerEvents, BoardSyncClientEvents> = io({
     path: "/board-sync",
     // Next.js перенаправляет URL с конечным слешем до обработки WebSocket Upgrade.
@@ -50,11 +63,30 @@ export function createTransport(options: TransportOptions) {
     autoConnect: false,
     forceNew: true,
     timeout: RESPONSE_TIMEOUT,
+    auth(callback) {
+      const session = getAccessSession();
+      if (!canConnect()) {
+        disconnect();
+        return;
+      }
+      attemptedSession = session;
+      callback({ accessToken: session.accessToken });
+    },
   });
   let connection = 0;
   let joined = false;
   let rejoinDelay = REJOIN_DELAY;
   let rejoinTimer: ReturnType<typeof setTimeout> | undefined;
+
+  function canConnect() {
+    const session = getAccessSession();
+    return (
+      !stopped &&
+      session.generation === generation &&
+      !session.loggingOut &&
+      session.accessToken !== null
+    );
+  }
 
   function clearPendingTransport() {
     connection++;
@@ -69,14 +101,59 @@ export function createTransport(options: TransportOptions) {
     options.onReconnect();
   }
 
-  function reconnect() {
-    handleConnectionLoss();
+  function disconnect() {
+    clearTimeout(rejoinTimer);
+    rejoinTimer = undefined;
+    clearPendingTransport();
     socket.disconnect();
+  }
+
+  function rejectConnection(reason: JoinFailure | "unauthorized") {
+    if (reason !== "capacity") stopped = true;
+    disconnect();
+    options.onJoinRejected(reason);
+  }
+
+  function reconnect() {
+    if (!canConnect() || refreshing) return;
+    disconnect();
+    options.onReconnect();
     rejoinTimer = setTimeout(() => {
       rejoinTimer = undefined;
-      socket.connect();
+      if (canConnect()) socket.connect();
     }, rejoinDelay);
     rejoinDelay = Math.min(rejoinDelay * 2, RESPONSE_TIMEOUT);
+  }
+
+  async function recoverSession(attempt: AccessSession) {
+    if (refreshing || !canConnect()) return;
+    refreshing = true;
+    disconnect();
+    options.onReconnect();
+    const recovery = connection;
+
+    try {
+      const refreshed = await refreshSession(attempt);
+      if (recovery !== connection || !canConnect()) return;
+      if (!refreshed) {
+        rejectConnection("unauthorized");
+        return;
+      }
+
+      expiredAttempt = undefined;
+      refreshedBeforeJoin = true;
+      socket.connect();
+    } catch {
+      if (recovery === connection && canConnect()) options.onJoinRejected("refresh-failed");
+    } finally {
+      refreshing = false;
+    }
+  }
+
+  function connect() {
+    if (!canConnect()) return;
+    if (expiredAttempt) void recoverSession(expiredAttempt);
+    else socket.connect();
   }
 
   function isCurrentConnection(attempt: number) {
@@ -88,6 +165,10 @@ export function createTransport(options: TransportOptions) {
   }
 
   socket.on("connect", () => {
+    if (!canConnect()) {
+      disconnect();
+      return;
+    }
     const attempt = ++connection;
     const { boardId } = options;
     socket.timeout(RESPONSE_TIMEOUT).emit("board.join", { boardId }, (error, ack) => {
@@ -102,19 +183,36 @@ export function createTransport(options: TransportOptions) {
           reconnect();
           return;
         }
-        clearPendingTransport();
-        socket.disconnect();
-        options.onJoinRejected(parsed.data.reason);
+        rejectConnection(parsed.data.reason);
         return;
       }
 
       joined = true;
+      refreshedBeforeJoin = false;
       rejoinDelay = REJOIN_DELAY;
       options.onMessage({ event: "snapshot", data: parsed.data.snapshot });
     });
   });
-  socket.on("connect_error", handleConnectionLoss);
+  socket.on("connect_error", (error) => {
+    if (!canConnect()) return;
+    const parsed = BoardSyncConnectErrorSchema.safeParse(error.data);
+    if (!parsed.success) {
+      if (socket.active) handleConnectionLoss();
+      else rejectConnection("internal");
+      return;
+    }
+
+    if (parsed.data.code === "internal") {
+      reconnect();
+    } else if (parsed.data.code === "expired" && attemptedSession && !refreshedBeforeJoin) {
+      expiredAttempt = attemptedSession;
+      void recoverSession(expiredAttempt);
+    } else {
+      rejectConnection("unauthorized");
+    }
+  });
   socket.on("disconnect", (reason) => {
+    if (!canConnect()) return;
     if (reason === "io server disconnect") reconnect();
     else if (reason !== "io client disconnect") handleConnectionLoss();
   });
@@ -123,6 +221,18 @@ export function createTransport(options: TransportOptions) {
     const parsed = BoardPatchBroadcastSchema.safeParse(data);
     if (parsed.success) options.onMessage({ event: "patch", data: parsed.data });
     else reconnect();
+  });
+
+  const unsubscribe = subscribeAccessSession((session, previous) => {
+    if (stopped) return;
+    if (session.generation !== generation) {
+      rejectConnection("unauthorized");
+    } else if (session.loggingOut && !previous.loggingOut) {
+      disconnect();
+      options.onReconnect();
+    } else if (!session.loggingOut && previous.loggingOut) {
+      connect();
+    }
   });
 
   function send(patch: BoardPatch): boolean {
@@ -166,14 +276,14 @@ export function createTransport(options: TransportOptions) {
   }
 
   return {
-    connect: () => socket.connect(),
+    connect,
     isOpen,
     send,
     dispose() {
-      clearTimeout(rejoinTimer);
-      clearPendingTransport();
+      stopped = true;
+      unsubscribe();
       socket.removeAllListeners();
-      socket.disconnect();
+      disconnect();
     },
   };
 }

@@ -312,6 +312,103 @@ test("Socket.IO rejects a user lookup failure without exposing the database erro
   await expectConnectionError(openSocket({ reconnection: false }), "internal");
 });
 
+test("the JWT deadline disconnects a passive socket and releases its membership", async (t) => {
+  const { connect, jwt, service } = await startRoom(t);
+  const released = t.mock.method(service, "releaseBoard");
+  const accessToken = jwt.sign({ sub: USER_ID }, { expiresIn: 2 });
+  const { socket } = await connect(defaultBoardId, { auth: { accessToken } });
+  const [reason] = await once(socket, "disconnect", { signal: AbortSignal.timeout(timeout) });
+
+  assert.equal(reason, "io server disconnect");
+  assert.equal(socket.connected, false);
+  assert.deepEqual(
+    released.mock.calls.map(({ arguments: args }) => args),
+    [[defaultBoardId]],
+  );
+});
+
+test("disconnect clears the socket's expiry timer", (t) => {
+  t.mock.timers.enable({ apis: ["Date", "setTimeout"] });
+  const gateway = new BoardSyncGateway(new BoardSyncService(), null, null, null, null);
+  const client = new EventEmitter();
+  client.conn = new EventEmitter();
+  client.connected = true;
+  client.data = { expiresAt: Date.now() + 1_000 };
+  client.disconnect = t.mock.fn();
+
+  gateway.handleConnection(client);
+  client.emit("disconnect");
+  t.mock.timers.tick(1_000);
+  assert.equal(client.disconnect.mock.callCount(), 0);
+});
+
+test("an expired join is rejected before the board can be read", async (t) => {
+  const { connect, jwt, prisma } = await startRoom(t);
+  const accessToken = jwt.sign({ sub: USER_ID }, { expiresIn: 5 });
+  const client = await connect(null, { auth: { accessToken } });
+  const disconnected = once(client.socket, "disconnect", { signal: AbortSignal.timeout(timeout) });
+  const read = t.mock.method(prisma.board, "findUnique");
+  // Сдвигаем абсолютное время без исполнения таймера сокета.
+  t.mock.method(Date, "now", () => jwt.decode(accessToken).exp * 1000);
+
+  const [, [reason]] = await Promise.all([
+    assert.rejects(client.join(defaultBoardId)),
+    disconnected,
+  ]);
+  assert.equal(reason, "io server disconnect");
+  assert.equal(read.mock.callCount(), 0);
+});
+
+test("a token that expires while reading access cannot receive a snapshot", async (t) => {
+  const { connect, jwt, prisma, service } = await startRoom(t);
+  const accessToken = jwt.sign({ sub: USER_ID }, { expiresIn: 5 });
+  const client = await connect(null, { auth: { accessToken } });
+  const disconnected = once(client.socket, "disconnect", { signal: AbortSignal.timeout(timeout) });
+  const findUnique = prisma.board.findUnique;
+  t.mock.method(prisma.board, "findUnique", async (args) => {
+    const board = await findUnique(args);
+    t.mock.method(Date, "now", () => jwt.decode(accessToken).exp * 1000);
+    return board;
+  });
+  const snapshot = t.mock.method(service, "getSnapshot");
+
+  await Promise.all([assert.rejects(client.join(defaultBoardId)), disconnected]);
+  assert.equal(snapshot.mock.callCount(), 0);
+});
+
+test("an expired patch disconnects its sender without applying changes", async (t) => {
+  const { connect, jwt, service } = await startRoom(t);
+  const accessToken = jwt.sign({ sub: USER_ID }, { expiresIn: 5 });
+  const client = await connect(defaultBoardId, { auth: { accessToken } });
+  const disconnected = once(client.socket, "disconnect", { signal: AbortSignal.timeout(timeout) });
+  t.mock.method(Date, "now", () => jwt.decode(accessToken).exp * 1000);
+
+  const [, [reason]] = await Promise.all([
+    assert.rejects(client.patch(element, null, {})),
+    disconnected,
+  ]);
+  assert.equal(reason, "io server disconnect");
+  assert.deepEqual(service.getSnapshot(defaultBoardId), emptySnapshot);
+});
+
+test("a broadcast skips an expired receiver even before its timer runs", async (t) => {
+  const { connect, jwt } = await startRoom(t);
+  const accessToken = jwt.sign({ sub: viewerId }, { expiresIn: 5 });
+  const viewer = await connect(defaultBoardId, { auth: { accessToken } });
+  const owner = await connect();
+  const peer = await connect();
+  const leaked = t.mock.fn();
+  viewer.socket.on("patch", leaked);
+  const disconnected = once(viewer.socket, "disconnect", { signal: AbortSignal.timeout(timeout) });
+  t.mock.method(Date, "now", () => jwt.decode(accessToken).exp * 1000);
+
+  const applied = await owner.patch(element, null, {});
+  assert.equal(applied.ok, true);
+  assert.deepEqual(await peer.receive(), applied.data);
+  await disconnected;
+  assert.equal(leaked.mock.callCount(), 0);
+});
+
 test("join hides unavailable boards without reserving or returning their scene", async (t) => {
   const { boards, connect, jwt, service } = await startRoom(t);
   const owner = await connect();
@@ -927,7 +1024,13 @@ test("a slow Engine.IO connection is closed when its outgoing queue grows", asyn
   const gateway = new BoardSyncGateway(new BoardSyncService(), null, null, null, null);
   const connection = new EventEmitter();
   connection.close = t.mock.fn();
-  gateway.handleConnection({ conn: connection });
+  gateway.handleConnection({
+    conn: connection,
+    connected: true,
+    data: { expiresAt: Date.now() + 60_000 },
+    once: connection.once.bind(connection),
+  });
+  t.after(() => connection.emit("disconnect"));
 
   const data = "x".repeat(7 * 1024 * 1024);
   connection.emit("packetCreate", { data });

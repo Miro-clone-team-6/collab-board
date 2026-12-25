@@ -281,6 +281,26 @@ test("reconnect retains unconfirmed edits locally until an explicit retry", (t) 
   assert.equal(room.sent.length, 2);
 });
 
+test("reconnect keeps the local image and does not resend a confirmed change from the snapshot", (t) => {
+  const room = setup(t);
+  room.edit([sticker]);
+  room.tick();
+  assert.equal(room.sent.length, 1);
+
+  // Сервер применил стикер, но ACK потерялся, а локальное изображение ещё не отправлено.
+  room.edit([sticker, image], { ...files });
+  room.reconnect();
+  room.snapshot([{ element: sticker, revision: 1 }]);
+  room.tick();
+  assert.equal(room.sent.length, 1);
+  assert.ok(room.getScene().some(({ id }) => id === image.id));
+  assert.deepEqual(room.getFiles()[file.id], file);
+
+  room.retry();
+  room.tick();
+  assert.deepEqual(room.sent[1], { changes: [{ element: image, baseRevision: null }], files });
+});
+
 test("a received file collision uses two distinct editor IDs and preserves both images", (t) => {
   const room = setup(t);
   room.edit([image], { ...files });

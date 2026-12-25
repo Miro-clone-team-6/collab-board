@@ -36,8 +36,10 @@ export function connectExcalidrawRoom(
     boardId,
     onMessage: applyMessage,
     onReconnect: handleReconnect,
-    onJoinRejected: (reason) =>
-      setConnection(reason === "capacity" ? "join-capacity" : "join-rejected"),
+    onJoinRejected: (reason) => {
+      if (reason === "refresh-failed") setConnection(reason);
+      else setConnection(reason === "capacity" ? "join-capacity" : "join-rejected");
+    },
   });
 
   // Черновики читаются с локальными ID файлов. Подстановка сетевых ID выполняется после

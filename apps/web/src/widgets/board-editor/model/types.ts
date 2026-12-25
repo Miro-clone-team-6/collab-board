@@ -29,6 +29,7 @@ export type BoardConnectionStatus =
   | "syncing"
   | "reconnecting"
   | "join-rejected"
+  | "refresh-failed"
   | "conflict"
   | "join-capacity"
   | LocalRefusal;

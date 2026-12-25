@@ -38,6 +38,13 @@ const connectionIndicator: Record<
     color: "bg-destructive",
     hasDetails: true,
   },
+  "refresh-failed": {
+    label: "Не удалось обновить сессию для подключения к доске",
+    shortLabel: "Ошибка обновления",
+    color: "bg-destructive",
+    hasDetails: true,
+    retry: "Повторить подключение",
+  },
   "join-capacity": {
     label: "Достигнут лимит досок. Подключитесь позже",
     shortLabel: "Лимит досок",

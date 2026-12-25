@@ -35,6 +35,7 @@ const MAX_JOIN_BURST = 8;
 const JOIN_TOKEN_INTERVAL_MS = 1_000;
 const MAX_QUEUED_BYTES = 12 * 1024 * 1024;
 const MAX_QUEUED_PACKETS = 64;
+const MAX_TIMEOUT_MS = 2 ** 31 - 1;
 
 const roomName = (boardId: BoardId) => `board:${boardId}`;
 
@@ -141,11 +142,28 @@ export class BoardSyncGateway
       pendingBytes = 0;
       pendingPackets = 0;
     });
+
+    let expiryTimer: ReturnType<typeof setTimeout> | undefined;
+    client.once("disconnect", () => clearTimeout(expiryTimer));
+    const checkExpiry = () => {
+      const now = Date.now();
+      if (!this.isActive(client, now)) return;
+      expiryTimer = setTimeout(checkExpiry, Math.min(client.data.expiresAt - now, MAX_TIMEOUT_MS));
+      expiryTimer.unref();
+    };
+    checkExpiry();
   }
 
   handleDisconnect(client: BoardSocket): void {
     const { board } = client.data;
     if (board) this.releaseMembership(client, board.id);
+  }
+
+  private isActive(client: BoardSocket, now = Date.now()): boolean {
+    if (!client.connected) return false;
+    if (client.data.expiresAt > now) return true;
+    client.disconnect(true);
+    return false;
   }
 
   private releaseMembership(client: BoardSocket, boardId: BoardId): void {
@@ -174,6 +192,7 @@ export class BoardSyncGateway
     @ConnectedSocket() client: BoardSocket,
     @Ack() ack?: (result: BoardJoinAck) => void,
   ): Promise<void> {
+    if (!this.isActive(client)) return;
     if (!this.takeJoinToken(client) || client.data.changingBoard) {
       ack?.({ ok: false, reason: "busy" });
       return;
@@ -196,7 +215,7 @@ export class BoardSyncGateway
     client.data.changingBoard = true;
     try {
       const board = await this.boards.findActive(boardId, client.data.userId);
-      if (!client.connected) return;
+      if (!this.isActive(client)) return;
       if (!accessCheck.isCurrent()) {
         ack?.({ ok: false, reason: "busy" });
         return;
@@ -214,7 +233,7 @@ export class BoardSyncGateway
           if (leaving) await leaving;
           this.releaseMembership(client, previousBoard);
         }
-        if (!client.connected) return;
+        if (!this.isActive(client)) return;
         if (!accessCheck.isCurrent()) {
           ack?.({ ok: false, reason: "busy" });
           return;
@@ -223,13 +242,14 @@ export class BoardSyncGateway
         const joining = client.join(roomName(boardId));
         if (joining) await joining;
       }
-      if (!client.connected) return;
+      if (!this.isActive(client)) return;
       if (!accessCheck.isCurrent()) {
         if (reservation) await client.leave(roomName(boardId));
         ack?.({ ok: false, reason: "busy" });
         return;
       }
       const snapshot = this.boardSync.getSnapshot(boardId);
+      if (!this.isActive(client)) return;
       client.data.board = { id: boardId, role };
       reservation = false;
       ack?.({ ok: true, boardId, role, snapshot });
@@ -292,8 +312,9 @@ export class BoardSyncGateway
     @ConnectedSocket() sender: BoardSocket,
     @Ack() respond?: (result: BoardPatchAck) => void,
   ): void {
+    if (!this.isActive(sender)) return;
     const { board, changingBoard } = sender.data;
-    if (!sender.connected || !board || changingBoard) {
+    if (!board || changingBoard) {
       respond?.({ ok: false, reason: "not-joined" });
       return;
     }
@@ -308,8 +329,17 @@ export class BoardSyncGateway
 
     try {
       const { ack, broadcast } = this.boardSync.applyPatch(board.id, data);
-      if (broadcast) sender.to(roomName(board.id)).emit("patch", broadcast);
-      respond?.(ack);
+      if (broadcast) {
+        const room = roomName(board.id);
+        const { adapter, sockets } = sender.nsp;
+        const now = Date.now();
+        for (const id of adapter.rooms.get(room) ?? []) {
+          const recipient = sockets.get(id);
+          if (recipient && recipient !== sender) this.isActive(recipient, now);
+        }
+        sender.to(room).emit("patch", broadcast);
+      }
+      if (this.isActive(sender)) respond?.(ack);
     } catch (error) {
       this.logger.error("patch failed", error);
       respond?.({ ok: false, reason: "internal" });

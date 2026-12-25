@@ -1,8 +1,29 @@
 import assert from "node:assert/strict";
+import { registerHooks } from "node:module";
 import { test } from "node:test";
 import { setImmediate } from "node:timers/promises";
 import { NodeWebSocket, Socket } from "socket.io-client";
-import { createTransport } from "../src/widgets/board-editor/model/transport.ts";
+
+const webSrc = new URL("../src/", import.meta.url).href;
+const hooks = registerHooks({
+  resolve(specifier, context, next) {
+    if (context.parentURL?.startsWith(webSrc)) {
+      if (specifier.startsWith("@/")) {
+        return { url: new URL(`${specifier.slice(2)}.ts`, webSrc).href, shortCircuit: true };
+      }
+      if (specifier.startsWith("./")) return next(`${specifier}.ts`, context);
+    }
+    return next(specifier, context);
+  },
+});
+const { clearAccessToken, getAccessToken, setAccessToken } = await import(
+  "../src/shared/api/access-token.ts"
+);
+const { authRequest } = await import("../src/shared/api/request.ts");
+const { refreshSession } = await import("../src/shared/api/refresh-session.ts");
+const { logout } = await import("../src/entities/user/api/logout.ts");
+const { createTransport } = await import("../src/widgets/board-editor/model/transport.ts");
+hooks.deregister();
 
 const responseTimeout = 5_000;
 const reconnectDelay = 1_500; // Верхняя граница первой попытки с jitter Socket.IO.
@@ -26,8 +47,10 @@ const patchAck = { ok: true, data: patchData };
 const boardId = "00000000-0000-4000-8000-000000000001";
 const joinAck = { ok: true, boardId, role: "owner", snapshot };
 const snapshotMessage = { event: "snapshot", data: snapshot };
+const connectPacket = (accessToken = "session-token") => `40${JSON.stringify({ accessToken })}`;
 
 function setup(t) {
+  setAccessToken("session-token");
   t.mock.timers.enable({ apis: ["setTimeout"] });
   globalThis.location = new URL("https://board.example.test:8443/board");
   t.after(() => {
@@ -74,7 +97,10 @@ function setup(t) {
     onReconnect,
     onJoinRejected,
   });
-  t.after(() => transport.dispose());
+  t.after(() => {
+    transport.dispose();
+    clearAccessToken();
+  });
   transport.connect();
 
   async function advance(ms) {
@@ -82,7 +108,7 @@ function setup(t) {
     await setImmediate();
   }
 
-  async function open({ withSnapshot = true } = {}) {
+  function handshake(accessToken) {
     const socket = sockets.at(-1);
     const sid = String(sockets.length);
     assert.ok(socket && !socket.closed);
@@ -91,7 +117,12 @@ function setup(t) {
     socket.receive(
       `0${JSON.stringify({ sid, upgrades: [], pingInterval: 25_000, pingTimeout: 20_000 })}`,
     );
-    assert.deepEqual(socket.sent, ["40"]);
+    assert.deepEqual(socket.sent, [connectPacket(accessToken)]);
+    return { socket, sid };
+  }
+
+  async function open({ withSnapshot = true, accessToken } = {}) {
+    const { socket, sid } = handshake(accessToken);
     socket.receive(`40${JSON.stringify({ sid })}`);
     await setImmediate();
     socket.joinPacket = socket.sent.at(-1);
@@ -106,7 +137,21 @@ function setup(t) {
     return socket;
   }
 
-  return { transport, sockets, messages, onReconnect, onJoinRejected, open, advance };
+  function rejectHandshake(code) {
+    const { socket } = handshake();
+    socket.receive(`44${JSON.stringify({ message: code, data: { code } })}`);
+  }
+
+  return {
+    transport,
+    sockets,
+    messages,
+    onReconnect,
+    onJoinRejected,
+    open,
+    advance,
+    rejectHandshake,
+  };
 }
 
 function sendAfterHeartbeatExpires(t, transport) {
@@ -116,6 +161,136 @@ function sendAfterHeartbeatExpires(t, transport) {
   clock.mock.restore();
 }
 
+test("an expired reconnect shares HTTP refresh and joins again with the new token", async (t) => {
+  const { sockets, messages, open, advance, rejectHandshake } = setup(t);
+  const initial = await open();
+  const refreshing = Promise.withResolvers();
+  const authorize = [];
+  let refreshRequests = 0;
+  t.mock.method(globalThis, "fetch", (path, init) => {
+    if (path === "/api/v1/auth/refresh") {
+      refreshRequests++;
+      return refreshing.promise;
+    }
+    authorize.push(new Headers(init.headers).get("Authorization"));
+    return authorize.length === 1
+      ? new Response(null, { status: 401 })
+      : Response.json({ ok: true });
+  });
+
+  initial.receive("41");
+  await setImmediate();
+  await advance(250);
+  rejectHandshake("expired");
+  await setImmediate();
+  assert.equal(refreshRequests, 1);
+  const http = authRequest("/probe", {
+    schema: { safeParse: (data) => ({ success: true, data }) },
+  });
+  await setImmediate();
+  refreshing.resolve(Response.json({ accessToken: "renewed-token", expiresIn: 900 }));
+  assert.deepEqual(await http, { ok: true });
+  await setImmediate();
+
+  assert.equal(refreshRequests, 1);
+  assert.deepEqual(authorize, ["Bearer session-token", "Bearer renewed-token"]);
+  assert.equal(sockets.length, 3);
+  await open({ accessToken: "renewed-token" });
+  assert.deepEqual(messages, [snapshotMessage, snapshotMessage]);
+});
+
+test("dispose during refresh discards a late reconnect without cancelling the shared refresh", async (t) => {
+  const { sockets, transport, onJoinRejected, rejectHandshake, advance } = setup(t);
+  const reply = Promise.withResolvers();
+  const fetch = t.mock.method(globalThis, "fetch", () => reply.promise);
+  rejectHandshake("expired");
+  await setImmediate();
+  assert.equal(fetch.mock.callCount(), 1);
+  const httpRefresh = refreshSession();
+  transport.dispose();
+  reply.resolve(Response.json({ accessToken: "renewed-token", expiresIn: 900 }));
+  assert.equal(await httpRefresh, true);
+  await advance(responseTimeout);
+  assert.equal(fetch.mock.callCount(), 1);
+  assert.equal(sockets.length, 1);
+  assert.equal(onJoinRejected.mock.callCount(), 0);
+});
+
+test("logout cancels reconnect while the shared refresh is pending", async (t) => {
+  const { sockets, transport, rejectHandshake, advance } = setup(t);
+  const reply = Promise.withResolvers();
+  const fetch = t.mock.method(globalThis, "fetch", (path) =>
+    path.endsWith("/refresh") ? reply.promise : new Response(null, { status: 204 }),
+  );
+  rejectHandshake("expired");
+  await setImmediate();
+  assert.equal(fetch.mock.callCount(), 1);
+  const loggingOut = logout();
+  reply.resolve(Response.json({ accessToken: "late-token", expiresIn: 900 }));
+  await loggingOut;
+  transport.connect();
+  await advance(responseTimeout);
+  assert.equal(fetch.mock.callCount(), 2);
+  assert.equal(getAccessToken(), null);
+  assert.equal(sockets.length, 1);
+});
+
+test("logout cancels an already scheduled reconnect", async (t) => {
+  const { sockets, open, advance } = setup(t);
+  const initial = await open();
+  t.mock.method(globalThis, "fetch", async () => new Response(null, { status: 204 }));
+  initial.receive("41");
+  await setImmediate();
+  await logout();
+  await advance(responseTimeout);
+  assert.equal(sockets.length, 1);
+});
+
+for (const status of [401, 429, 503, "offline"]) {
+  test(`refresh failure ${status} does not start a reconnect loop`, async (t) => {
+    const { sockets, onJoinRejected, rejectHandshake, advance } = setup(t);
+    const fetch = t.mock.method(globalThis, "fetch", async () => {
+      if (status === "offline") throw new TypeError("Failed to fetch");
+      return new Response(null, { status });
+    });
+    rejectHandshake("expired");
+    await advance(responseTimeout * 3);
+    assert.equal(sockets.length, 1);
+    assert.equal(fetch.mock.callCount(), 1);
+    assert.equal(getAccessToken(), status === 401 ? null : "session-token");
+    assert.deepEqual(
+      onJoinRejected.mock.calls.map(({ arguments: args }) => args),
+      [[status === 401 ? "unauthorized" : "refresh-failed"]],
+    );
+  });
+}
+
+test("unauthorized handshake stops without refreshing or reconnecting", async (t) => {
+  const { sockets, onJoinRejected, rejectHandshake, advance } = setup(t);
+  const fetch = t.mock.method(globalThis, "fetch", async () => new Response(null, { status: 401 }));
+  rejectHandshake("unauthorized");
+  await advance(responseTimeout);
+  assert.equal(sockets.length, 1);
+  assert.equal(fetch.mock.callCount(), 0);
+  assert.deepEqual(onJoinRejected.mock.calls[0].arguments, ["unauthorized"]);
+});
+
+test("a refreshed connection stops when the board is no longer available", async (t) => {
+  const { sockets, onJoinRejected, rejectHandshake, open, advance } = setup(t);
+  const fetch = t.mock.method(globalThis, "fetch", async () =>
+    Response.json({ accessToken: "renewed-token", expiresIn: 900 }),
+  );
+  rejectHandshake("expired");
+  await setImmediate();
+  const renewed = await open({ withSnapshot: false, accessToken: "renewed-token" });
+  renewed.acknowledge(renewed.joinPacket, { ok: false, reason: "not-found" });
+  await setImmediate();
+  await advance(responseTimeout);
+  assert.equal(sockets.length, 2);
+  assert.equal(fetch.mock.callCount(), 1);
+  assert.deepEqual(onJoinRejected.mock.calls[0].arguments, ["not-found"]);
+});
+
 test("reconnect drops a patch buffered after the heartbeat expires", async (t) => {
   const { transport, messages, onReconnect, open, advance } = setup(t);
   const first = await open();
@@ -123,12 +298,12 @@ test("reconnect drops a patch buffered after the heartbeat expires", async (t) =
   sendAfterHeartbeatExpires(t, transport);
   await setImmediate();
   assert.equal(transport.isOpen(), false);
-  assert.deepEqual(first.sent, ["40", first.joinPacket]);
+  assert.deepEqual(first.sent, [connectPacket(), first.joinPacket]);
 
   await advance(reconnectDelay);
   const second = await open();
   await advance(responseTimeout);
-  assert.deepEqual(second.sent, ["40", second.joinPacket]);
+  assert.deepEqual(second.sent, [connectPacket(), second.joinPacket]);
   assert.deepEqual(messages, [snapshotMessage, snapshotMessage]);
   assert.equal(onReconnect.mock.callCount(), 1);
 });
@@ -222,7 +397,7 @@ test("the transport waits for the joined board's snapshot before processing patc
   assert.equal(transport.send(patch), false);
   wire.receive(incoming);
   await setImmediate();
-  assert.deepEqual(wire.sent, ["40", wire.joinPacket]);
+  assert.deepEqual(wire.sent, [connectPacket(), wire.joinPacket]);
   assert.deepEqual(messages, []);
 
   wire.acknowledge(wire.joinPacket, joinAck);
@@ -232,7 +407,7 @@ test("the transport waits for the joined board's snapshot before processing patc
   assert.deepEqual(messages, [snapshotMessage, { event: "patch", data: patchData }]);
 });
 
-test("an explicitly rejected join disconnects without false reconnect", async (t) => {
+test("join at capacity disconnects and can succeed after a manual reconnect", async (t) => {
   const { transport, messages, sockets, onJoinRejected, onReconnect, open, advance } = setup(t);
   const wire = await open({ withSnapshot: false });
   wire.acknowledge(wire.joinPacket, { ok: false, reason: "capacity" });
@@ -242,9 +417,15 @@ test("an explicitly rejected join disconnects without false reconnect", async (t
   assert.equal(wire.closed, true);
   assert.equal(transport.isOpen(), false);
   assert.equal(onJoinRejected.mock.callCount(), 1);
+  assert.deepEqual(onJoinRejected.mock.calls[0].arguments, ["capacity"]);
   assert.equal(onReconnect.mock.callCount(), 0);
   assert.equal(sockets.length, 1);
   assert.deepEqual(messages, []);
+
+  transport.connect();
+  assert.equal(sockets.length, 2);
+  await open();
+  assert.deepEqual(messages, [snapshotMessage]);
 });
 
 for (const ack of [
