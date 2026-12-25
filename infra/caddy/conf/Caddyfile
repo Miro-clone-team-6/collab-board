@@ -1,0 +1,38 @@
+# Глобальные настройки (общие для обоих доменов)
+{
+	email {$ACME_EMAIL} # Почта для уведомлений ACME (Let's Encrypt / ZeroSSL)
+
+	servers {
+		protocols h1 h2 # Без HTTP/3: UDP 443 не публикуется в compose.yml
+	}
+}
+
+# Общий шаблон маршрутов: {args[0]} = API, {args[1]} = Web
+(environment_routes) {
+	@blocked path /board-sync /board-sync/*
+	handle @blocked {
+		respond 404 # WebSocket временно закрыт снаружи
+	}
+
+	@api path /api /api/*
+	handle @api {
+		reverse_proxy {args[0]} # Путь сохраняется целиком (/api/v1/...)
+	}
+
+	handle {
+		reverse_proxy {args[1]} # Все остальные пути → фронтенд
+	}
+
+	handle_errors 502 503 504 {
+		respond 503 # Единый ответ при недоступном upstream
+	}
+}
+
+# Домены без http:// → авто-HTTPS и редирект 80 → 443
+{$DEVELOP_DOMAIN} {
+	import environment_routes develop-api:3001 develop-web:3000
+}
+
+{$STAGING_DOMAIN} {
+	import environment_routes staging-api:3001 staging-web:3000
+}
