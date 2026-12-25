@@ -144,7 +144,12 @@ export function createTransport(options: TransportOptions) {
         } else reconnect();
       } else if (result.reason === "conflict") {
         options.onMessage({ event: "conflict", data: { elements: result.elements } });
-      } else if (result.reason === "internal" || result.reason === "not-joined") {
+      } else if (
+        result.reason === "internal" ||
+        result.reason === "not-joined" ||
+        result.reason === "forbidden" ||
+        result.reason === "busy"
+      ) {
         reconnect();
       } else if (result.reason === "file-conflict") {
         options.onMessage({

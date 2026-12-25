@@ -23,8 +23,8 @@ const patch = { changes: [{ element, baseRevision: null }], files: {} };
 const snapshot = { elements: [], files: {} };
 const patchData = { elements: [{ element, revision: 1 }], files: {} };
 const patchAck = { ok: true, data: patchData };
-const boardId = "test-board";
-const joinAck = { ok: true, boardId, snapshot };
+const boardId = "00000000-0000-4000-8000-000000000001";
+const joinAck = { ok: true, boardId, role: "owner", snapshot };
 const snapshotMessage = { event: "snapshot", data: snapshot };
 
 function setup(t) {
@@ -248,8 +248,8 @@ test("an explicitly rejected join disconnects without false reconnect", async (t
 });
 
 for (const ack of [
-  { ...joinAck, boardId: "other-board" },
-  { ok: true, boardId, snapshot: {} },
+  { ...joinAck, boardId: "00000000-0000-4000-8000-000000000002" },
+  { ...joinAck, snapshot: {} },
 ]) {
   test("an invalid join ACK recovers with a fresh snapshot", async (t) => {
     const { transport, messages, onJoinRejected, onReconnect, open, advance } = setup(t);

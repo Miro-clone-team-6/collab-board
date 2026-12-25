@@ -21,7 +21,7 @@ import {
   BoardVersionedElementSchema,
 } from "@packages/contracts";
 
-const boardId = "Demo_board-42";
+const boardId = "ac000000-0000-4000-8000-000000000042";
 const element = {
   id: "rectangle-1",
   isDeleted: false,
@@ -61,16 +61,25 @@ test("board sync connection errors carry a public code", () => {
   assert.equal(BoardSyncConnectErrorSchema.safeParse({ code: "invalid signature" }).success, false);
 });
 
-test("board IDs accept allowed characters and lengths from 1 through 64", () => {
-  for (const id of ["a", boardId, "a".repeat(64)]) {
-    assert.equal(BoardIdSchema.parse(id), id);
-    assert.deepEqual(BoardJoinSchema.parse({ boardId: id }), { boardId: id });
-    assert.deepEqual(BoardLeaveSchema.parse({ boardId: id }), { boardId: id });
+test("board IDs use the same normalized UUID for join and leave", () => {
+  for (const id of [boardId, boardId.toUpperCase()]) {
+    assert.equal(BoardIdSchema.parse(id), boardId);
+    assert.deepEqual(BoardJoinSchema.parse({ boardId: id }), { boardId });
+    assert.deepEqual(BoardLeaveSchema.parse({ boardId: id }), { boardId });
   }
 });
 
 test("board requests reject invalid IDs", () => {
-  for (const id of ["", "a".repeat(65), "board:demo", "with spaces", "доска", "id\n", 42]) {
+  for (const id of [
+    "",
+    "a".repeat(65),
+    "default",
+    "board:demo",
+    "with spaces",
+    "доска",
+    "id\n",
+    42,
+  ]) {
     assert.equal(BoardIdSchema.safeParse(id).success, false, JSON.stringify(id));
     assert.equal(BoardJoinSchema.safeParse({ boardId: id }).success, false, JSON.stringify(id));
     assert.equal(BoardLeaveSchema.safeParse({ boardId: id }).success, false, JSON.stringify(id));
@@ -113,13 +122,14 @@ test("board files reject an unsupported MIME type", () => {
 });
 
 test("join ACKs accept a snapshot on success or an explicit failure", () => {
-  const success = { ok: true, boardId, snapshot };
+  const success = { ok: true, boardId, role: "viewer", snapshot };
   assert.deepEqual(BoardJoinAckSchema.parse(success), success);
-  for (const reason of ["invalid", "busy", "capacity", "internal"]) {
+  for (const reason of ["invalid", "busy", "not-found", "capacity", "internal"]) {
     assert.deepEqual(BoardJoinAckSchema.parse({ ok: false, reason }), { ok: false, reason });
   }
   assert.equal(BoardJoinAckSchema.safeParse({ ok: false }).success, false);
   assert.equal(BoardJoinAckSchema.safeParse({ ok: true, boardId }).success, false);
+  assert.equal(BoardJoinAckSchema.safeParse({ ok: true, boardId, snapshot }).success, false);
 });
 
 test("leave ACKs accept both boolean outcomes", () => {
@@ -135,6 +145,8 @@ test("patch ACKs separate success, revision conflicts and other failures", () =>
     { ok: false, reason: "conflict", elements: [] },
     { ok: false, reason: "invalid" },
     { ok: false, reason: "limit" },
+    { ok: false, reason: "forbidden" },
+    { ok: false, reason: "busy" },
     { ok: false, reason: "file-conflict", files: snapshot.files },
     { ok: false, reason: "not-joined" },
     { ok: false, reason: "internal" },

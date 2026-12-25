@@ -30,7 +30,17 @@ async function signIn(webUrl) {
 }
 
 export async function verifyBoardSync(webUrl) {
-  const boardId = `smoke-${randomUUID()}`;
+  const accessToken = await signIn(webUrl);
+  const created = await fetch(new URL("/api/v1/boards", webUrl), {
+    method: "POST",
+    headers: { "content-type": "application/json", Authorization: `Bearer ${accessToken}` },
+    body: JSON.stringify({ title: "Smoke test" }),
+    signal: AbortSignal.timeout(timeout),
+  });
+  assert.equal(created.status, 201);
+  const { id: boardId } = await created.json();
+  assert.ok(typeof boardId === "string" && boardId.length > 0);
+
   const socketOptions = {
     path: "/board-sync",
     addTrailingSlash: false,
@@ -39,7 +49,7 @@ export async function verifyBoardSync(webUrl) {
     forceNew: true,
     reconnection: false,
     timeout,
-    auth: { accessToken: await signIn(webUrl) },
+    auth: { accessToken },
   };
   const sender = io(webUrl, socketOptions);
   const peer = io(webUrl, { ...socketOptions, extraHeaders: { Origin: new URL(webUrl).origin } });
@@ -59,7 +69,12 @@ export async function verifyBoardSync(webUrl) {
   async function join(socket) {
     await connect(socket);
     const ack = await socket.timeout(timeout).emitWithAck("board.join", { boardId });
-    assert.deepEqual(ack, { ok: true, boardId, snapshot: { elements: [], files: {} } });
+    assert.deepEqual(ack, {
+      ok: true,
+      boardId,
+      role: "owner",
+      snapshot: { elements: [], files: {} },
+    });
   }
 
   try {

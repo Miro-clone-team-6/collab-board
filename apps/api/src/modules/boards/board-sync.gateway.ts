@@ -11,6 +11,7 @@ import {
 } from "@nestjs/websockets";
 import {
   BOARD_SYNC_MAX_MESSAGE_BYTES,
+  type BoardAccessRole,
   type BoardId,
   type BoardJoinAck,
   BoardJoinSchema,
@@ -24,7 +25,11 @@ import {
 } from "@packages/contracts";
 import type { Server, Socket } from "socket.io";
 import { AccessTokenService } from "../auth/access-token.service.js";
+import { BoardAccessService } from "./board-access.service.js";
+import { BoardAccessChanges } from "./board-access-changes.js";
 import { BoardSyncService } from "./board-sync.service.js";
+import { BoardsRepository } from "./boards.repository.js";
+import { BoardNotFoundError } from "./errors/board-not-found.error.js";
 
 const MAX_JOIN_BURST = 8;
 const JOIN_TOKEN_INTERVAL_MS = 1_000;
@@ -36,7 +41,7 @@ const roomName = (boardId: BoardId) => `board:${boardId}`;
 type BoardSocketData = {
   userId: string;
   expiresAt: number;
-  boardId?: BoardId;
+  board?: { id: BoardId; role: BoardAccessRole };
   changingBoard?: boolean;
   joinBudget?: { tokens: number; at: number };
 };
@@ -72,9 +77,26 @@ export class BoardSyncGateway
   constructor(
     private readonly boardSync: BoardSyncService,
     private readonly accessTokens: AccessTokenService,
+    private readonly boards: BoardsRepository,
+    private readonly access: BoardAccessService,
+    private readonly accessChanges: BoardAccessChanges,
   ) {}
 
   afterInit(server: BoardSyncServer): void {
+    this.accessChanges.onInvalidate((boardId, userId) => {
+      const room = roomName(boardId);
+      if (userId === undefined) {
+        server.in(room).disconnectSockets(true);
+        return;
+      }
+
+      const { adapter, sockets } = server.sockets;
+      for (const id of adapter.rooms.get(room) ?? []) {
+        const socket = sockets.get(id);
+        if (socket?.data.userId === userId) socket.disconnect(true);
+      }
+    });
+
     server.use(async (client, next) => {
       const auth = BoardSyncAuthSchema.safeParse(client.handshake.auth);
       if (!auth.success) return next(connectionError("unauthorized"));
@@ -122,13 +144,13 @@ export class BoardSyncGateway
   }
 
   handleDisconnect(client: BoardSocket): void {
-    const { boardId } = client.data;
-    if (boardId !== undefined) this.releaseMembership(client, boardId);
+    const { board } = client.data;
+    if (board) this.releaseMembership(client, board.id);
   }
 
   private releaseMembership(client: BoardSocket, boardId: BoardId): void {
-    if (client.data.boardId !== boardId) return;
-    delete client.data.boardId;
+    if (client.data.board?.id !== boardId) return;
+    delete client.data.board;
     this.boardSync.releaseBoard(boardId);
   }
 
@@ -163,10 +185,24 @@ export class BoardSyncGateway
     }
 
     const { boardId } = request.data;
-    const previousBoard = client.data.boardId;
+    const accessCheck = this.accessChanges.trackJoin(boardId);
+    if (!accessCheck) {
+      ack?.({ ok: false, reason: "busy" });
+      return;
+    }
+
+    const previousBoard = client.data.board?.id;
     let reservation = false;
     client.data.changingBoard = true;
     try {
+      const board = await this.boards.findActive(boardId, client.data.userId);
+      if (!client.connected) return;
+      if (!accessCheck.isCurrent()) {
+        ack?.({ ok: false, reason: "busy" });
+        return;
+      }
+      const role = this.access.requireAccess(board, client.data.userId, "read");
+
       if (previousBoard !== boardId) {
         if (!this.boardSync.retainBoard(boardId)) {
           ack?.({ ok: false, reason: "capacity" });
@@ -174,19 +210,35 @@ export class BoardSyncGateway
         }
         reservation = true;
         if (previousBoard !== undefined) {
-          await client.leave(roomName(previousBoard));
+          const leaving = client.leave(roomName(previousBoard));
+          if (leaving) await leaving;
           this.releaseMembership(client, previousBoard);
         }
         if (!client.connected) return;
-        await client.join(roomName(boardId));
+        if (!accessCheck.isCurrent()) {
+          ack?.({ ok: false, reason: "busy" });
+          return;
+        }
+        // Локальный адаптер вступает синхронно. Снимок и ACK следуют в том же такте.
+        const joining = client.join(roomName(boardId));
+        if (joining) await joining;
       }
       if (!client.connected) return;
+      if (!accessCheck.isCurrent()) {
+        if (reservation) await client.leave(roomName(boardId));
+        ack?.({ ok: false, reason: "busy" });
+        return;
+      }
       const snapshot = this.boardSync.getSnapshot(boardId);
-      client.data.boardId = boardId;
+      client.data.board = { id: boardId, role };
       reservation = false;
-      // Снимок и ACK отправляются вместе, чтобы следующая правка пришла после снимка.
-      ack?.({ ok: true, boardId, snapshot });
+      ack?.({ ok: true, boardId, role, snapshot });
     } catch (error) {
+      if (error instanceof BoardNotFoundError) {
+        ack?.({ ok: false, reason: "not-found" });
+        if (client.data.board?.id === boardId) client.disconnect(true);
+        return;
+      }
       this.logger.error("board.join failed", error);
       if (previousBoard !== undefined && !client.rooms.has(roomName(previousBoard))) {
         this.releaseMembership(client, previousBoard);
@@ -204,6 +256,7 @@ export class BoardSyncGateway
       ack?.({ ok: false, reason: "internal" });
     } finally {
       if (reservation) this.boardSync.releaseBoard(boardId);
+      accessCheck.release();
       client.data.changingBoard = false;
     }
   }
@@ -214,7 +267,7 @@ export class BoardSyncGateway
     @ConnectedSocket() client: BoardSocket,
   ): Promise<BoardLeaveAck> {
     const request = BoardLeaveSchema.safeParse(data);
-    const boardId = client.data.boardId;
+    const boardId = client.data.board?.id;
     if (!request.success || request.data.boardId !== boardId || client.data.changingBoard) {
       return { ok: false };
     }
@@ -234,17 +287,32 @@ export class BoardSyncGateway
   }
 
   @SubscribeMessage("patch")
-  updateScene(@MessageBody() data: unknown, @ConnectedSocket() sender: BoardSocket): BoardPatchAck {
-    const { boardId, changingBoard } = sender.data;
-    if (boardId === undefined || changingBoard) return { ok: false, reason: "not-joined" };
+  updateScene(
+    @MessageBody() data: unknown,
+    @ConnectedSocket() sender: BoardSocket,
+    @Ack() respond?: (result: BoardPatchAck) => void,
+  ): void {
+    const { board, changingBoard } = sender.data;
+    if (!sender.connected || !board || changingBoard) {
+      respond?.({ ok: false, reason: "not-joined" });
+      return;
+    }
+    if (!this.access.allows(board.role, "edit")) {
+      respond?.({ ok: false, reason: "forbidden" });
+      return;
+    }
+    if (this.accessChanges.isChanging(board.id)) {
+      respond?.({ ok: false, reason: "busy" });
+      return;
+    }
 
     try {
-      const { ack, broadcast } = this.boardSync.applyPatch(boardId, data);
-      if (broadcast) sender.to(roomName(boardId)).emit("patch", broadcast);
-      return ack;
+      const { ack, broadcast } = this.boardSync.applyPatch(board.id, data);
+      if (broadcast) sender.to(roomName(board.id)).emit("patch", broadcast);
+      respond?.(ack);
     } catch (error) {
       this.logger.error("patch failed", error);
-      return { ok: false, reason: "internal" };
+      respond?.({ ok: false, reason: "internal" });
     }
   }
 }

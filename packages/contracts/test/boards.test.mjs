@@ -42,7 +42,7 @@ for (const [action, schema] of [
   });
 }
 
-test("REST board params require a UUID even for valid sync room names", () => {
+test("REST board params require a normalized UUID", () => {
   assert.deepEqual(BoardParamsSchema.parse({ id: card.id }), { id: card.id });
   assert.deepEqual(BoardParamsSchema.parse({ id: card.id.toUpperCase() }), { id: card.id });
   for (const params of [{}, { id: "default" }, { id: 1 }, { id: card.id, role: "owner" }]) {
