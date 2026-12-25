@@ -177,5 +177,5 @@ jobs:
             WEB_IMAGE="ghcr.io/miro-clone-team-6/collab-board-web@sha256:0000000000000000000000000000000000000000000000000000000000000000" \
             API_IMAGE="ghcr.io/miro-clone-team-6/collab-board-api@sha256:0000000000000000000000000000000000000000000000000000000000000000" \
             MIGRATOR_IMAGE="ghcr.io/miro-clone-team-6/collab-board-migrator@sha256:0000000000000000000000000000000000000000000000000000000000000000" \
-              docker compose -f infra/compose/docker-compose.yml config -q
+              docker compose -f infra/compose/docker-compose.yml --profile migrate config -q
           done
