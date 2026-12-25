@@ -31,6 +31,11 @@ export function connectExcalidrawRoom(
   let refusal: LocalRefusal | undefined;
   const blockedElements = new Map<string, ExcalidrawElement>();
   const blockedFiles = new Map<string, BoardFile>();
+  const draftGroupsAwaitingRetry = new Set<string>();
+  const normalizedElements = new Map<
+    string,
+    { requested: ExcalidrawElement; rendered: ExcalidrawElement }
+  >();
 
   const fileSync = createFileSync(api);
   const revisionState = createRevisionState();
@@ -50,13 +55,23 @@ export function connectExcalidrawRoom(
     return ready && (role === "owner" || role === "editor");
   }
 
+  function matchesRendered(element: ExcalidrawElement, expected?: ExcalidrawElement) {
+    if (sameElement(element, expected)) return true;
+    const normalized = normalizedElements.get(element.id);
+    return (
+      normalized !== undefined &&
+      sameElement(normalized.requested, expected) &&
+      sameElement(element, normalized.rendered)
+    );
+  }
+
   // Черновики читаются с локальными ID файлов. Подстановка сетевых ID выполняется после
   // приёма канонических файлов, который может выявить коллизию.
   function readDrafts() {
     const expected = revisionState.expectedElements();
     return api.getSceneElementsIncludingDeleted().filter((element) => {
       const entry = expected.get(element.id);
-      return !sameElement(element, entry && fileSync.toEditor(entry));
+      return !matchesRendered(element, entry && fileSync.toEditor(entry));
     });
   }
 
@@ -66,21 +81,33 @@ export function connectExcalidrawRoom(
 
     const current = api.getSceneElementsIncludingDeleted();
     const byId = new Map(current.map((element) => [element.id, element]));
-    const elements = [...expected.values()].sort(sortElements).map((element) => {
-      const display = fileSync.toEditor(element);
+    const requested = [...expected.values()].sort(sortElements).map(fileSync.toEditor);
+    const elements = requested.map((display) => {
       const existing = byId.get(display.id);
-      return existing && sameElement(existing, display) ? existing : structuredClone(display);
+      return existing && matchesRendered(existing, display) ? existing : structuredClone(display);
     });
     if (
       elements.length !== current.length ||
       elements.some((element, i) => element !== current[i])
     ) {
+      // Excalidraw может изменить индекс и версию переданного элемента прямо в updateScene.
+      const beforeRender = new Map(requested.map((element) => [element.id, { ...element }]));
       api.updateScene({ elements, captureUpdate: CaptureUpdateAction.NEVER });
+      normalizedElements.clear();
+      for (const element of api.getSceneElementsIncludingDeleted()) {
+        const source = beforeRender.get(element.id);
+        if (source && !sameElement(element, source)) {
+          normalizedElements.set(element.id, { requested: source, rendered: { ...element } });
+        }
+      }
     }
   }
 
   function isBlocked(element: ExcalidrawElement): boolean {
-    return sameElement(element, blockedElements.get(element.id));
+    return (
+      draftGroupsAwaitingRetry.has(stickerId(element)) ||
+      sameElement(element, blockedElements.get(element.id))
+    );
   }
 
   function isBlockedFile(file: BoardFile): boolean {
@@ -139,13 +166,22 @@ export function connectExcalidrawRoom(
         send(elements, fileSync.getFilesToSend(elements));
         return;
       }
-      const waiting = Object.values(fileSync.getFilesToSend(revisionState.getConfirmedElements()));
-      const file = waiting.find((file) => !isBlockedFile(file));
+      const confirmed = revisionState.getConfirmedElements();
+      const waiting = Object.values(fileSync.getFilesToSend(confirmed));
+      const heldFileIds = new Set(
+        confirmed.flatMap((element) =>
+          element.type === "image" && draftGroupsAwaitingRetry.has(element.id)
+            ? [element.fileId]
+            : [],
+        ),
+      );
+      const file = waiting.find((file) => !heldFileIds.has(file.id) && !isBlockedFile(file));
       if (file) send([], { [file.id]: file });
       else if (refusal && drafts.length === 0 && waiting.length === 0) {
         refusal = undefined;
         blockedElements.clear();
         blockedFiles.clear();
+        draftGroupsAwaitingRetry.clear();
         setConnection("connected");
       }
     }, SEND_INTERVAL);
@@ -213,6 +249,7 @@ export function connectExcalidrawRoom(
           (draft.type === "image" && draft.fileId && draftFiles[draft.fileId]),
       );
       const hadSnapshot = role !== undefined;
+      const restoresParkedDrafts = role === "viewer";
 
       role = message.role;
       ready = true;
@@ -228,8 +265,20 @@ export function connectExcalidrawRoom(
       }
       parkedDrafts = [];
       for (const file of Object.values(draftFiles)) blockedFiles.set(file.id, file);
-      if (drafts.length > 0) markBlocked(drafts, refusal ?? "interrupted");
-      else setConnection(blockedFiles.size > 0 && refusal ? refusal : "connected");
+      if (drafts.length > 0) {
+        const draftIds = new Set(drafts.map(({ id }) => id));
+        const restored = api
+          .getSceneElementsIncludingDeleted()
+          .filter(({ id }) => draftIds.has(id))
+          .map(fileSync.toWire);
+        if (restoresParkedDrafts) {
+          for (const element of restored) draftGroupsAwaitingRetry.add(stickerId(element));
+        }
+        markBlocked(restored, refusal ?? "interrupted");
+      } else {
+        const awaitingRetry = blockedFiles.size > 0 || draftGroupsAwaitingRetry.size > 0;
+        setConnection(awaitingRetry && refusal ? refusal : "connected");
+      }
       scheduleSend();
       return;
     }
@@ -313,6 +362,7 @@ export function connectExcalidrawRoom(
       if (!canEdit()) return;
       blockedElements.clear();
       blockedFiles.clear();
+      draftGroupsAwaitingRetry.clear();
       refusal = undefined;
       setConnection("connected");
       scheduleSend();

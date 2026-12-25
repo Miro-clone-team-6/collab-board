@@ -52,7 +52,7 @@ const file = {
 };
 const files = { [file.id]: file };
 
-function setup(t, initial = [], initialRole = "owner") {
+function setup(t, initial = [], initialRole = "owner", normalize = (elements) => elements) {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   let options;
   let onChange;
@@ -66,7 +66,7 @@ function setup(t, initial = [], initialRole = "owner") {
     getFiles: () => localFiles,
     getSceneElementsIncludingDeleted: () => scene,
     updateScene({ elements }) {
-      scene = elements;
+      scene = normalize(elements);
       onChange();
     },
     onChange(callback) {
@@ -213,6 +213,90 @@ test("a missing file on a confirmed image stays local through a viewer downgrade
   room.retry();
   room.tick();
   assert.deepEqual(room.sent, [{ changes: [], files }]);
+});
+
+test("restored sticker and file drafts wait for Retry after Excalidraw normalizes their indices", (t) => {
+  const normalize = (elements) => {
+    const indices = new Set();
+    return elements.map((element) => {
+      if (indices.has(element.index)) {
+        return {
+          ...element,
+          index: `${element.index}V`,
+          version: element.version + 1,
+          versionNonce: element.versionNonce + 1,
+        };
+      }
+      indices.add(element.index);
+      return element;
+    });
+  };
+  const room = setup(t, [], "editor", normalize);
+  const linked = { ...sticker, index: "a1", boundElements: [{ id: "label", type: "text" }] };
+  const label = {
+    ...sticker,
+    id: "label",
+    type: "text",
+    index: "a2",
+    containerId: linked.id,
+    text: "Draft",
+    fontSize: 20,
+    fontFamily: 5,
+    lineHeight: 1.25,
+  };
+  const photo = { ...image, index: "a3" };
+  const remote = { ...sticker, id: "remote", index: linked.index };
+  const anotherRemote = { ...sticker, id: "z-remote", index: label.index };
+  const entries = [
+    { element: remote, revision: 1 },
+    { element: anotherRemote, revision: 1 },
+  ];
+  room.edit([linked, label, photo], { ...files });
+  room.reconnect();
+  room.snapshot([], {}, "viewer");
+  room.receive({ event: "patch", data: { elements: entries, files: {} } });
+  room.reconnect();
+  room.snapshot(entries, {}, "editor");
+  assert.equal(room.getScene().find(({ id }) => id === linked.id).index, "a1V");
+  assert.equal(room.getScene().find(({ id }) => id === anotherRemote.id).index, "a2V");
+  room.tick();
+  assert.deepEqual(room.sent, []);
+
+  const updatedLabel = { ...label, text: "Updated draft", version: 2 };
+  const separate = { ...sticker, id: "separate", index: "a4" };
+  room.edit([
+    ...room.getScene().map((element) => (element.id === label.id ? updatedLabel : element)),
+    separate,
+  ]);
+  room.tick();
+  assert.deepEqual(room.sent, [
+    { changes: [{ element: separate, baseRevision: null }], files: {} },
+  ]);
+  room.receive({
+    event: "patch",
+    own: true,
+    data: { elements: [{ element: separate, revision: 2 }], files: {} },
+  });
+  room.tick();
+  assert.equal(room.sent.length, 1);
+  assert.equal(room.statuses.at(-1), "interrupted");
+
+  room.retry();
+  room.tick();
+  assert.deepEqual(
+    room.sent[1].changes.map(({ element }) => element),
+    [room.getScene().find(({ id }) => id === linked.id), updatedLabel],
+  );
+  room.receive({
+    event: "patch",
+    own: true,
+    data: {
+      elements: room.sent[1].changes.map(({ element }) => ({ element, revision: 3 })),
+      files: {},
+    },
+  });
+  room.tick();
+  assert.deepEqual(room.sent[2], { changes: [{ element: photo, baseRevision: null }], files });
 });
 
 test("a permanent file rejection stops retries while later edits and corrected files can sync", (t) => {
