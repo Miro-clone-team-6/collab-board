@@ -1,9 +1,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  BOARD_LIST_DEFAULT_LIMIT,
   BoardCardSchema,
+  BoardListQuerySchema,
   BoardListResponseSchema,
   BoardParamsSchema,
+  CopyBoardRequestSchema,
   CreateBoardRequestSchema,
   RenameBoardRequestSchema,
 } from "@packages/contracts";
@@ -71,8 +74,69 @@ test("board cards require a UUID, a title, a UTC timestamp and a known role", ()
   }
 });
 
-test("board lists accept empty arrays and validate every card", () => {
-  assert.deepEqual(BoardListResponseSchema.parse([]), []);
-  assert.deepEqual(BoardListResponseSchema.parse([card]), [card]);
-  assert.equal(BoardListResponseSchema.safeParse([card, { ...card, id: "bad" }]).success, false);
+test("board lists accept a page of cards and a nullable cursor", () => {
+  assert.deepEqual(BoardListResponseSchema.parse({ items: [], nextCursor: null }), {
+    items: [],
+    nextCursor: null,
+  });
+  assert.deepEqual(BoardListResponseSchema.parse({ items: [card], nextCursor: "next" }), {
+    items: [card],
+    nextCursor: "next",
+  });
+  assert.equal(BoardListResponseSchema.safeParse([card]).success, false);
+  assert.equal(
+    BoardListResponseSchema.safeParse({ items: [{ ...card, id: "bad" }], nextCursor: null })
+      .success,
+    false,
+  );
+});
+
+test("board list query applies defaults and rejects unknown or inverted filters", () => {
+  assert.deepEqual(BoardListQuerySchema.parse({}), {
+    limit: BOARD_LIST_DEFAULT_LIMIT,
+    scope: "all",
+    sort: "updatedAt",
+    order: "desc",
+  });
+  assert.deepEqual(
+    BoardListQuerySchema.parse({
+      limit: "10",
+      q: "  ретро  ",
+      scope: "owned",
+      role: "editor",
+      updatedFrom: "2026-12-01T00:00:00.000Z",
+      updatedTo: "2026-12-31T23:59:59.999Z",
+      sort: "title",
+      order: "asc",
+    }),
+    {
+      limit: 10,
+      q: "ретро",
+      scope: "owned",
+      role: "editor",
+      updatedFrom: "2026-12-01T00:00:00.000Z",
+      updatedTo: "2026-12-31T23:59:59.999Z",
+      sort: "title",
+      order: "asc",
+    },
+  );
+  assert.equal(BoardListQuerySchema.parse({ q: "   " }).q, undefined);
+  for (const query of [
+    { limit: "0" },
+    { limit: "51" },
+    { scope: "mine" },
+    { role: "admin" },
+    { sort: "name" },
+    { extra: "1" },
+    { updatedFrom: "2026-12-31T00:00:00.000Z", updatedTo: "2026-12-01T00:00:00.000Z" },
+  ]) {
+    assert.equal(BoardListQuerySchema.safeParse(query).success, false, JSON.stringify(query));
+  }
+});
+
+test("copy accepts an optional title and rejects extra fields", () => {
+  assert.deepEqual(CopyBoardRequestSchema.parse({}), {});
+  assert.deepEqual(CopyBoardRequestSchema.parse({ title: "  Копия  " }), { title: "Копия" });
+  assert.equal(CopyBoardRequestSchema.safeParse({ title: "   " }).success, false);
+  assert.equal(CopyBoardRequestSchema.safeParse({ title: "OK", ownerId: card.id }).success, false);
 });

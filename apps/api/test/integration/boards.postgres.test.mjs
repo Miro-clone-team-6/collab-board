@@ -2,7 +2,11 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
-import { BoardCardSchema } from "@packages/contracts";
+import {
+  BoardCardSchema,
+  BoardListQuerySchema,
+  BoardListResponseSchema,
+} from "@packages/contracts";
 import { PrismaClient } from "../../dist/generated/prisma/client.js";
 import { BoardAccessService } from "../../dist/modules/boards/board-access.service.js";
 import { BoardsRepository } from "../../dist/modules/boards/boards.repository.js";
@@ -13,6 +17,11 @@ import { startPostgres } from "./postgres.mjs";
 
 const missing = { code: "BOARD_NOT_FOUND" };
 const forbidden = { code: "BOARD_FORBIDDEN" };
+const listQuery = BoardListQuerySchema.parse({});
+
+function listed(page) {
+  return BoardListResponseSchema.parse(page).items;
+}
 
 function service(client) {
   return new BoardsService(new BoardsRepository(client), new BoardAccessService());
@@ -120,11 +129,14 @@ test("board operations on PostgreSQL", async (t) => {
         const list = await request("GET", path, { userId });
         assert.equal(list.status, 200);
         assert.deepEqual(
-          list.body.find((entry) => entry.id === card.id),
+          listed(list.body).find((entry) => entry.id === card.id),
           expected,
         );
       }
-      assert.deepEqual(await request("GET", path, { userId: stranger }), { status: 200, body: [] });
+      assert.deepEqual(await request("GET", path, { userId: stranger }), {
+        status: 200,
+        body: { items: [], nextCursor: null },
+      });
       const hidden = await request("GET", `${path}/${randomUUID()}`, { userId: owner });
       assert.equal(hidden.status, 404);
       assert.equal(hidden.body.error, missing.code);
@@ -162,7 +174,7 @@ test("board operations on PostgreSQL", async (t) => {
         assert.deepEqual(await request("GET", url, { userId }), hidden);
         const list = await request("GET", path, { userId });
         assert.equal(
-          list.body.some((entry) => entry.id === card.id),
+          listed(list.body).some((entry) => entry.id === card.id),
           false,
         );
       }
@@ -172,7 +184,7 @@ test("board operations on PostgreSQL", async (t) => {
       "creation assigns ownership without a membership and returns a public card",
       async () => {
         const { stranger } = await fixture(db);
-        assert.deepEqual(await boards.list(stranger), []);
+        assert.deepEqual(await boards.list(stranger, listQuery), { items: [], nextCursor: null });
         const card = await boards.create(stranger, { title: "New" });
         const row = await db.board.findUniqueOrThrow({
           where: { id: card.id },
@@ -186,7 +198,10 @@ test("board operations on PostgreSQL", async (t) => {
           updatedAt: row.updatedAt.toISOString(),
           role: "owner",
         });
-        assert.deepEqual(await boards.list(stranger), [card]);
+        assert.deepEqual(await boards.list(stranger, listQuery), {
+          items: [card],
+          nextCursor: null,
+        });
         assert.deepEqual(await boards.getById(stranger, card.id), card);
       },
     );
@@ -212,13 +227,15 @@ test("board operations on PostgreSQL", async (t) => {
       });
       await boards.create(owner, { title: "Private" });
       queries.length = 0;
-      const cards = await boards.list(editor);
+      const page = await boards.list(editor, listQuery);
+      const cards = page.items;
       const selects = queries.filter((sql) => /^SELECT/i.test(sql));
       assert.ok(selects.length > 0 && selects.length <= 2, selects.join("\n"));
       assert.deepEqual(
         cards.map((card) => card.id),
         [id, ...[own.id, shared.id].sort()],
       );
+      assert.equal(page.nextCursor, null);
       assert.equal(cards[0].role, "editor");
       assert.equal(cards.find((card) => card.id === own.id).role, "owner");
       assert.equal(cards.find((card) => card.id === shared.id).role, "viewer");
@@ -229,7 +246,7 @@ test("board operations on PostgreSQL", async (t) => {
       const { owner, editor, id } = await fixture(db);
       const repository = new BoardsRepository(db);
       const expected = [{ userId: editor, role: "editor" }];
-      assert.deepEqual((await repository.list(editor))[0].members, expected);
+      assert.deepEqual((await repository.list(editor, listQuery, undefined))[0].members, expected);
       assert.deepEqual((await repository.findActive(id, editor)).members, expected);
       assert.deepEqual((await repository.findActive(id, owner)).members, []);
     });
@@ -279,14 +296,19 @@ test("board operations on PostgreSQL", async (t) => {
           try {
             const boards = service(reader);
             const cards =
-              method === "list" ? await boards.list(editor) : [await boards.getById(editor, id)];
+              method === "list"
+                ? (await boards.list(editor, listQuery)).items
+                : [await boards.getById(editor, id)];
             assert.ok(revoked, "membership must be revoked between the two SELECTs");
             assert.deepEqual(
               cards.map(({ id, role }) => ({ id, role })),
               [{ id, role: "editor" }],
             );
             if (method === "list") {
-              assert.deepEqual(await boards.list(editor), []);
+              assert.deepEqual(await boards.list(editor, listQuery), {
+                items: [],
+                nextCursor: null,
+              });
             } else {
               await assert.rejects(boards.getById(editor, id), missing);
             }
@@ -401,7 +423,7 @@ test("board operations on PostgreSQL", async (t) => {
       assert.equal(row.deletedById, owner);
       assert.equal(row.members.length, 2);
       for (const user of [owner, editor, viewer]) {
-        assert.deepEqual(await boards.list(user), []);
+        assert.deepEqual(await boards.list(user, listQuery), { items: [], nextCursor: null });
         await assert.rejects(boards.getById(user, id), missing);
         await assert.rejects(boards.rename(user, id, { title: "Denied" }), missing);
         await assert.rejects(boards.remove(user, id), missing);
@@ -474,6 +496,94 @@ test("board operations on PostgreSQL", async (t) => {
         await assert.rejects(boards.getById(editor, id), missing);
       });
     }
+
+    await t.test("lists pages with search, filters, sorting and a stable cursor", async () => {
+      const { owner, editor, stranger } = await fixture(db);
+      const older = new Date("2020-01-01T00:00:00.000Z");
+      const newer = new Date("2024-06-01T00:00:00.000Z");
+      const owned = await db.board.create({
+        data: { ownerId: editor, title: "Alpha plan", updatedAt: newer },
+      });
+      const shared = await db.board.create({
+        data: {
+          ownerId: owner,
+          title: "Beta shared",
+          updatedAt: older,
+          members: { create: { userId: editor, role: "viewer" } },
+        },
+      });
+      await db.board.create({
+        data: { ownerId: owner, title: "Hidden", updatedAt: newer },
+      });
+
+      const first = await boards.list(editor, BoardListQuerySchema.parse({ limit: 1 }));
+      assert.equal(first.items.length, 1);
+      assert.equal(typeof first.nextCursor, "string");
+      const second = await boards.list(
+        editor,
+        BoardListQuerySchema.parse({ limit: 1, cursor: first.nextCursor }),
+      );
+      assert.equal(second.items.length, 1);
+      assert.notEqual(second.items[0].id, first.items[0].id);
+      const rest = await boards.list(
+        editor,
+        BoardListQuerySchema.parse({ limit: 1, cursor: second.nextCursor ?? undefined }),
+      );
+      const ids = [...first.items, ...second.items, ...rest.items].map((card) => card.id);
+      assert.equal(new Set(ids).size, ids.length);
+
+      const search = await boards.list(editor, BoardListQuerySchema.parse({ q: "ALPHA" }));
+      assert.deepEqual(
+        search.items.map((card) => card.id),
+        [owned.id],
+      );
+      const ownedOnly = await boards.list(editor, BoardListQuerySchema.parse({ scope: "owned" }));
+      assert.deepEqual(
+        ownedOnly.items.map((card) => card.id),
+        [owned.id],
+      );
+      const sharedOnly = await boards.list(editor, BoardListQuerySchema.parse({ scope: "shared" }));
+      assert.ok(sharedOnly.items.some((card) => card.id === shared.id));
+      assert.equal(
+        sharedOnly.items.some((card) => card.id === owned.id),
+        false,
+      );
+      const viewers = await boards.list(editor, BoardListQuerySchema.parse({ role: "viewer" }));
+      assert.ok(viewers.items.every((card) => card.role === "viewer"));
+      const byTitle = await boards.list(
+        editor,
+        BoardListQuerySchema.parse({ sort: "title", order: "asc" }),
+      );
+      assert.deepEqual(
+        byTitle.items.map((card) => card.title),
+        ["Alpha plan", "Beta shared", "Initial"],
+      );
+      assert.deepEqual(await boards.list(stranger, listQuery), { items: [], nextCursor: null });
+      await assert.rejects(
+        boards.list(editor, BoardListQuerySchema.parse({ cursor: first.nextCursor, q: "other" })),
+      );
+    });
+
+    await t.test(
+      "copies a visible board for the current user and hides missing boards",
+      async () => {
+        const { owner, editor, viewer, stranger, id } = await fixture(db);
+        const copied = await boards.copy(viewer, id, {});
+        assert.equal(copied.role, "owner");
+        assert.equal(copied.title, "Копия Initial");
+        const row = await db.board.findUniqueOrThrow({
+          where: { id: copied.id },
+          include: { members: true },
+        });
+        assert.equal(row.ownerId, viewer);
+        assert.deepEqual(row.members, []);
+        const named = await boards.copy(editor, id, { title: "Fork" });
+        assert.equal(named.title, "Fork");
+        await assert.rejects(boards.copy(stranger, id, {}), missing);
+        await boards.remove(owner, id);
+        await assert.rejects(boards.copy(owner, id, {}), missing);
+      },
+    );
   } finally {
     await db.$disconnect();
   }

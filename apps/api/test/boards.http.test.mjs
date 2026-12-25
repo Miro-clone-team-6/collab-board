@@ -14,12 +14,14 @@ const card = {
   role: "owner",
 };
 const item = `${path}/${card.id}`;
+const copyPath = `${item}/copy`;
 const routes = [
   ["GET", path],
   ["POST", path],
   ["GET", item],
   ["PATCH", item],
   ["DELETE", item],
+  ["POST", copyPath],
 ];
 
 test("boards HTTP boundary", async (t) => {
@@ -58,6 +60,10 @@ test("boards HTTP boundary", async (t) => {
       assert.equal(response.status, 400);
       assert.equal(response.body.errors[0].path[0], "id");
     }
+    assert.equal((await request("POST", `${path}/default/copy`, { userId, body: {} })).status, 400);
+    for (const query of ["limit=0", "limit=51", "scope=mine", "unknown=1"]) {
+      assert.equal((await request("GET", `${path}?${query}`, { userId })).status, 400);
+    }
     for (const [method, url] of [
       ["POST", path],
       ["PATCH", item],
@@ -77,6 +83,11 @@ test("boards HTTP boundary", async (t) => {
         assert.ok(response.body.errors.length > 0);
       }
     }
+    for (const body of [{ title: "   " }, { title: "OK", ownerId: userId }]) {
+      const response = await request("POST", copyPath, { userId, body });
+      assert.equal(response.status, 400);
+      assert.ok(response.body.errors.length > 0);
+    }
   });
 
   await t.test("response DTOs strip private fields even if a service returns them", async (t) => {
@@ -89,8 +100,8 @@ test("boards HTTP boundary", async (t) => {
       deletedById: null,
       invites: [],
     };
-    t.mock.method(boards, "list", async () => [internal]);
-    for (const name of ["create", "getById", "rename"]) {
+    t.mock.method(boards, "list", async () => ({ items: [internal], nextCursor: null }));
+    for (const name of ["create", "getById", "rename", "copy"]) {
       t.mock.method(boards, name, async () => internal);
     }
     for (const [method, url] of routes) {
@@ -98,23 +109,30 @@ test("boards HTTP boundary", async (t) => {
       const body = method === "GET" ? undefined : { title: card.title };
       const response = await request(method, url, { userId, body });
       assert.equal(response.status, method === "POST" ? 201 : 200);
-      assert.deepEqual(response.body, method === "GET" && url === path ? [card] : card);
+      assert.deepEqual(
+        response.body,
+        method === "GET" && url === path ? { items: [card], nextCursor: null } : card,
+      );
     }
   });
 
   await t.test(
-    "OpenAPI describes bearer auth, UUIDs, request bodies, card arrays and empty 204",
+    "OpenAPI describes bearer auth, UUIDs, request bodies, board pages and empty 204",
     async () => {
       const { status, body } = await request("GET", "/docs-json");
       assert.equal(status, 200);
       const collection = body.paths[path];
       const one = body.paths[`${path}/{id}`];
+      const copy = body.paths[`${path}/{id}/copy`];
       const reference = { $ref: "#/components/schemas/BoardCardDto" };
       const schema = (response) => response.content["application/json"].schema;
-      assert.deepEqual(schema(collection.get.responses[200]), { type: "array", items: reference });
+      assert.deepEqual(schema(collection.get.responses[200]), {
+        $ref: "#/components/schemas/BoardListResponseDto",
+      });
       assert.deepEqual(schema(collection.post.responses[201]), reference);
       assert.deepEqual(schema(one.get.responses[200]), reference);
       assert.deepEqual(schema(one.patch.responses[200]), reference);
+      assert.deepEqual(schema(copy.post.responses[201]), reference);
       assert.ok(one.delete.responses[204]);
       assert.equal(one.delete.responses[204].content, undefined);
       assert.deepEqual(schema(collection.post.requestBody), {
@@ -123,6 +141,8 @@ test("boards HTTP boundary", async (t) => {
       assert.deepEqual(schema(one.patch.requestBody), {
         $ref: "#/components/schemas/RenameBoardRequestDto",
       });
+      assert.ok(collection.get.parameters.some((parameter) => parameter.name === "limit"));
+      assert.ok(collection.get.responses[400]);
       for (const operation of Object.values(one)) {
         assert.equal(operation.parameters.length, 1);
         const [id] = operation.parameters;
@@ -132,11 +152,11 @@ test("boards HTTP boundary", async (t) => {
         assert.equal(id.schema.format, "uuid");
         assert.ok(operation.responses[400] && operation.responses[404]);
       }
-      for (const operation of [...Object.values(collection), ...Object.values(one)]) {
+      for (const operation of [...Object.values(collection), ...Object.values(one), copy.post]) {
         assert.deepEqual(operation.security, [{ bearer: [] }]);
         assert.ok(operation.responses[401]);
       }
-      for (const operation of [collection.post, one.patch, one.delete])
+      for (const operation of [collection.post, one.patch, one.delete, copy.post])
         assert.ok(operation.responses[403]);
       assert.ok(one.patch.responses[503] && one.delete.responses[503]);
     },

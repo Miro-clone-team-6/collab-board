@@ -66,11 +66,24 @@ export {
   BoardAccessRoleSchema,
   type BoardCard,
   BoardCardSchema,
+} from "./boards/board-card";
+export {
+  BOARD_LIST_DEFAULT_LIMIT,
+  BOARD_LIST_MAX_LIMIT,
+  type BoardListOrder,
+  BoardListOrderSchema,
+  type BoardListQuery,
+  BoardListQuerySchema,
   type BoardListResponse,
   BoardListResponseSchema,
-} from "./boards/board-card";
+  type BoardListScope,
+  BoardListScopeSchema,
+  type BoardListSort,
+  BoardListSortSchema,
+} from "./boards/board-list";
 export { type BoardParams, BoardParamsSchema } from "./boards/board-params";
 export { BoardTitleSchema } from "./boards/board-title";
+export { type CopyBoardRequest, CopyBoardRequestSchema } from "./boards/copy-board";
 export { type CreateBoardRequest, CreateBoardRequestSchema } from "./boards/create-board";
 export { type RenameBoardRequest, RenameBoardRequestSchema } from "./boards/rename-board";
 export { type HealthResponse, HealthResponseSchema } from "./health/health-response";

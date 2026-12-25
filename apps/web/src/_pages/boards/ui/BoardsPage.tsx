@@ -1,12 +1,11 @@
 import { Typography } from "@packages/ui/components";
-import { getBoards } from "@/entities/board";
+import { Suspense } from "react";
+import { BoardFilters } from "@/features/filter-boards";
 import { BoardList } from "@/widgets/board-list";
 import { Navbar } from "@/widgets/navbar";
 import { MobileSidebar, Sidebar } from "@/widgets/sidebar";
 
 export function BoardsPage() {
-  const boards = getBoards();
-
   return (
     <div className="flex min-h-screen bg-canvas-bg text-foreground">
       <Sidebar />
@@ -16,7 +15,10 @@ export function BoardsPage() {
           <Typography as="h1" variant="h1">
             Доски
           </Typography>
-          <BoardList boards={boards} />
+          <Suspense fallback={<p className="text-sm text-muted-foreground">Загрузка фильтров…</p>}>
+            <BoardFilters />
+            <BoardList />
+          </Suspense>
         </main>
       </div>
     </div>

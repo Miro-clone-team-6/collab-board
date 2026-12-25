@@ -1,5 +1,1 @@
-export interface Board {
-  id: string;
-  title: string;
-  updatedAt: string;
-}
+export type { BoardAccessRole, BoardCard as Board } from "@packages/contracts";

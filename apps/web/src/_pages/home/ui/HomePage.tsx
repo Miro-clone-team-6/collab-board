@@ -3,10 +3,8 @@
 import { buttonVariants, Typography } from "@packages/ui/components";
 import { useQuery } from "@tanstack/react-query";
 import Link from "next/link";
-import { getBoards } from "@/entities/board";
 import { meQueryOptions } from "@/entities/user";
 import { getHealth } from "@/shared/api/get-health";
-import { BoardList } from "@/widgets/board-list";
 import { Navbar } from "@/widgets/navbar";
 import { MobileSidebar, Sidebar } from "@/widgets/sidebar";
 
@@ -16,7 +14,6 @@ export function HomePage() {
     queryFn: ({ signal }) => getHealth(signal),
   });
   const { data: user, isPending: isUserPending } = useQuery(meQueryOptions);
-  const recentBoards = getBoards().slice(0, 2);
 
   return (
     <div className="flex min-h-screen bg-canvas-bg text-foreground">
@@ -42,7 +39,9 @@ export function HomePage() {
                 Все доски
               </Link>
             </div>
-            <BoardList boards={recentBoards} />
+            <p className="text-sm text-muted-foreground">
+              Список досок открывается на странице «Все доски».
+            </p>
           </section>
 
           <section className="rounded-lg border p-4 text-sm">

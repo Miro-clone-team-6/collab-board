@@ -1,12 +1,14 @@
 import { Injectable } from "@nestjs/common";
-import type { BoardAccessRole } from "@packages/contracts";
+import type { BoardAccessRole, BoardListQuery } from "@packages/contracts";
 import { Prisma } from "../../generated/prisma/client.js";
 import { PrismaService } from "../../prisma/prisma.service.js";
 import type { BoardAccessData } from "./board-access.service.js";
+import type { BoardListCursor } from "./board-list-cursor.js";
 import { BoardBusyError } from "./errors/board-busy.error.js";
 import { BoardNotFoundError } from "./errors/board-not-found.error.js";
 
 const cardFields = { id: true, title: true, updatedAt: true } as const;
+const listFields = { ...cardFields, createdAt: true } as const;
 
 function visibleBoardFields(userId: string) {
   return {
@@ -15,6 +17,69 @@ function visibleBoardFields(userId: string) {
     deletedAt: true,
     members: { where: { userId }, select: { userId: true, role: true } },
   } as const;
+}
+
+function visibleListFields(userId: string) {
+  return {
+    ...listFields,
+    ownerId: true,
+    deletedAt: true,
+    members: { where: { userId }, select: { userId: true, role: true } },
+  } as const;
+}
+
+function accessWhere(userId: string): Prisma.BoardWhereInput {
+  return {
+    deletedAt: null,
+    OR: [{ ownerId: userId }, { members: { some: { userId } } }],
+  };
+}
+
+function listWhere(
+  userId: string,
+  query: BoardListQuery,
+  cursor: BoardListCursor | undefined,
+): Prisma.BoardWhereInput {
+  const filters: Prisma.BoardWhereInput[] = [accessWhere(userId)];
+  if (query.scope === "owned") filters.push({ ownerId: userId });
+  if (query.scope === "shared") {
+    filters.push({ ownerId: { not: userId }, members: { some: { userId } } });
+  }
+  if (query.role === "owner") filters.push({ ownerId: userId });
+  if (query.role === "editor" || query.role === "viewer") {
+    filters.push({ members: { some: { userId, role: query.role } } });
+  }
+  if (query.q !== undefined) {
+    filters.push({ title: { contains: query.q, mode: "insensitive" } });
+  }
+  if (query.updatedFrom !== undefined || query.updatedTo !== undefined) {
+    filters.push({
+      updatedAt: {
+        ...(query.updatedFrom !== undefined ? { gte: new Date(query.updatedFrom) } : {}),
+        ...(query.updatedTo !== undefined ? { lte: new Date(query.updatedTo) } : {}),
+      },
+    });
+  }
+  if (cursor !== undefined) filters.push(cursorWhere(query, cursor));
+  return { AND: filters };
+}
+
+function cursorWhere(query: BoardListQuery, cursor: BoardListCursor): Prisma.BoardWhereInput {
+  const afterId = { id: { gt: cursor.id } };
+  if (query.sort === "title") {
+    return query.order === "asc"
+      ? { OR: [{ title: { gt: cursor.value } }, { title: cursor.value, ...afterId }] }
+      : { OR: [{ title: { lt: cursor.value } }, { title: cursor.value, ...afterId }] };
+  }
+  const value = new Date(cursor.value);
+  const field = query.sort;
+  return query.order === "asc"
+    ? { OR: [{ [field]: { gt: value } }, { [field]: value, ...afterId }] }
+    : { OR: [{ [field]: { lt: value } }, { [field]: value, ...afterId }] };
+}
+
+function listOrderBy(query: BoardListQuery): Prisma.BoardOrderByWithRelationInput[] {
+  return [{ [query.sort]: query.order }, { id: "asc" }];
 }
 
 type BoardChange = {
@@ -44,17 +109,15 @@ function isWriteTimeout(error: unknown): boolean {
 export class BoardsRepository {
   constructor(private readonly prisma: PrismaService) {}
 
-  list(userId: string) {
+  list(userId: string, query: BoardListQuery, cursor: BoardListCursor | undefined) {
     // Prisma может загрузить участников вторым запросом. Оба читают один снимок.
     return this.prisma.$transaction(
       (tx) =>
         tx.board.findMany({
-          where: {
-            deletedAt: null,
-            OR: [{ ownerId: userId }, { members: { some: { userId } } }],
-          },
-          select: visibleBoardFields(userId),
-          orderBy: [{ updatedAt: "desc" }, { id: "asc" }],
+          where: listWhere(userId, query, cursor),
+          select: visibleListFields(userId),
+          orderBy: listOrderBy(query),
+          take: query.limit + 1,
         }),
       { isolationLevel: "RepeatableRead" },
     );
