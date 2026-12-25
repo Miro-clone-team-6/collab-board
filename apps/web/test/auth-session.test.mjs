@@ -31,8 +31,9 @@ const hooks = registerHooks({
 const { clearAccessToken, getAccessToken, setAccessToken } = await import(
   "../src/shared/api/access-token.ts"
 );
-const { refreshAccessToken, refreshSession } = await import("../src/shared/api/refresh-session.ts");
+const { refreshSession } = await import("../src/shared/api/refresh-session.ts");
 const { authRequest, publicRequest } = await import("../src/shared/api/request.ts");
+const { logout } = await import("../src/entities/user/api/logout.ts");
 const { loginFieldErrors, registerFieldErrors, authFormError } = await import(
   "../src/features/auth/model/field-errors.ts"
 );
@@ -49,45 +50,95 @@ function authorizationOf(init) {
   return new Headers(init?.headers).get("Authorization");
 }
 
-test("concurrent refresh calls share one request", async () => {
+test("concurrent refresh calls share one request", async (t) => {
   clearAccessToken();
-  let calls = 0;
-  const fetchImpl = async () => {
-    calls += 1;
-    await new Promise((resolve) => setTimeout(resolve, 20));
-    return Response.json({ accessToken: "fresh", expiresIn: 900 });
-  };
-  const slot = { pending: null };
-  const [first, second] = await Promise.all([
-    refreshAccessToken(slot, fetchImpl),
-    refreshAccessToken(slot, fetchImpl),
-  ]);
-
-  assert.equal(calls, 1);
-  assert.equal(first, true);
-  assert.equal(second, true);
+  const reply = Promise.withResolvers();
+  const fetch = t.mock.method(globalThis, "fetch", () => reply.promise);
+  const refreshing = Promise.all([refreshSession(), refreshSession()]);
+  reply.resolve(Response.json({ accessToken: "fresh", expiresIn: 900 }));
+  assert.deepEqual(await refreshing, [true, true]);
+  assert.equal(fetch.mock.callCount(), 1);
   assert.equal(getAccessToken(), "fresh");
 });
 
-test("failed refresh drops the access token", async () => {
+test("failed refresh drops the access token", async (t) => {
   setAccessToken("stale");
-  const ok = await refreshAccessToken(
-    { pending: null },
-    async () => new Response(null, { status: 401 }),
-  );
-
-  assert.equal(ok, false);
+  t.mock.method(globalThis, "fetch", async () => new Response(null, { status: 401 }));
+  assert.equal(await refreshSession(), false);
   assert.equal(getAccessToken(), null);
 });
 
-test("network failure of refresh keeps the access token", async () => {
+for (const status of [429, 503]) {
+  test(`refresh ${status} preserves the session and reports the HTTP error`, async (t) => {
+    setAccessToken("stale");
+    t.mock.method(globalThis, "fetch", async () => new Response(null, { status }));
+    await assert.rejects(refreshSession(), { name: "ApiError", status });
+    assert.equal(getAccessToken(), "stale");
+  });
+}
+
+test("a delayed HTTP 401 uses the token already refreshed by another caller", async (t) => {
   setAccessToken("stale");
-  const ok = await refreshAccessToken({ pending: null }, async () => {
-    throw new TypeError("Failed to fetch");
+  const initial = Promise.withResolvers();
+  const authorization = [];
+  const fetch = t.mock.method(globalThis, "fetch", (path, init) => {
+    if (path === "/api/v1/auth/refresh") {
+      return Response.json({ accessToken: "fresh", expiresIn: 900 });
+    }
+    authorization.push(authorizationOf(init));
+    return authorization.length === 1 ? initial.promise : Response.json({ ok: true });
   });
 
-  assert.equal(ok, false);
-  assert.equal(getAccessToken(), "stale");
+  const request = authRequest("/probe", { schema: passthroughSchema });
+  assert.equal(await refreshSession(), true);
+  initial.resolve(new Response(null, { status: 401 }));
+  assert.deepEqual(await request, { ok: true });
+  assert.deepEqual(authorization, ["Bearer stale", "Bearer fresh"]);
+  assert.equal(
+    fetch.mock.calls.filter(({ arguments: [path] }) => path.endsWith("/refresh")).length,
+    1,
+  );
+});
+
+test("logout waits for cookie rotation and discards the late token", async (t) => {
+  setAccessToken("stale");
+  const reply = Promise.withResolvers();
+  const seen = [];
+  t.mock.method(globalThis, "fetch", (path) => {
+    seen.push(path);
+    return path.endsWith("/refresh") ? reply.promise : new Response(null, { status: 204 });
+  });
+
+  const refreshing = refreshSession();
+  const loggingOut = logout();
+  assert.equal(await refreshSession(), false);
+  assert.deepEqual(seen, ["/api/v1/auth/refresh"]);
+  reply.resolve(Response.json({ accessToken: "late-token", expiresIn: 900 }));
+  assert.equal(await refreshing, false);
+  await loggingOut;
+  assert.deepEqual(seen, ["/api/v1/auth/refresh", "/api/v1/auth/logout"]);
+  assert.equal(getAccessToken(), null);
+});
+
+test("a failed logout keeps the current session", async (t) => {
+  setAccessToken("current");
+  t.mock.method(globalThis, "fetch", async () => {
+    throw new TypeError("Failed to fetch");
+  });
+  await assert.rejects(logout(), { name: "ApiError", status: 0 });
+  assert.equal(getAccessToken(), "current");
+});
+
+test("a refresh result from an old session cannot change a newly signed in session", async (t) => {
+  setAccessToken("old");
+  const reply = Promise.withResolvers();
+  t.mock.method(globalThis, "fetch", () => reply.promise);
+  const refreshing = refreshSession();
+  clearAccessToken();
+  setAccessToken("new");
+  reply.resolve(Response.json({ accessToken: "old-refreshed", expiresIn: 900 }));
+  assert.equal(await refreshing, false);
+  assert.equal(getAccessToken(), "new");
 });
 
 test("network failure of refreshSession throws and keeps the access token", async () => {

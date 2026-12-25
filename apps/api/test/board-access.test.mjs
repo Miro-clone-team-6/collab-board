@@ -24,11 +24,11 @@ function expectDenial(operation, code, status) {
 }
 
 for (const [userId, role, allowed] of [
-  ["alice", "owner", ["read", "rename", "delete"]],
-  ["bob", "editor", ["read", "rename"]],
+  ["alice", "owner", ["read", "edit", "rename", "delete"]],
+  ["bob", "editor", ["read", "edit", "rename"]],
   ["carol", "viewer", ["read"]],
 ]) {
-  for (const action of ["read", "rename", "delete"]) {
+  for (const action of ["read", "edit", "rename", "delete"]) {
     if (allowed.includes(action)) {
       test(`${role} can ${action} the board`, () => {
         assert.equal(access.requireAccess(board, userId, action), role);
@@ -46,7 +46,7 @@ test("ownership takes precedence over a viewer membership", () => {
   assert.equal(access.requireAccess(duplicate, "alice", "delete"), "owner");
 });
 
-for (const action of ["read", "rename", "delete"]) {
+for (const action of ["read", "edit", "rename", "delete"]) {
   test(`${action} hides missing boards and boards belonging to other users`, () => {
     expectDenial(() => access.requireAccess(null, "alice", action), "BOARD_NOT_FOUND", 404);
     expectDenial(() => access.requireAccess(board, "dave", action), "BOARD_NOT_FOUND", 404);

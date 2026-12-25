@@ -2,12 +2,14 @@ import "reflect-metadata";
 import assert from "node:assert/strict";
 import { EventEmitter, on, once } from "node:events";
 import { test } from "node:test";
+import { JwtService } from "@nestjs/jwt";
 import { Test } from "@nestjs/testing";
 import {
   BOARD_SYNC_MAX_MESSAGE_BYTES,
   BoardJoinAckSchema,
   BoardLeaveAckSchema,
   BoardPatchAckSchema,
+  BoardSyncConnectErrorSchema,
 } from "@packages/contracts";
 import { Socket } from "socket.io";
 import { io } from "socket.io-client";
@@ -15,9 +17,11 @@ import { AppModule } from "../dist/app.module.js";
 import { authConfig, readAuthConfig } from "../dist/config/auth.config.js";
 import { httpConfig, readHttpConfig } from "../dist/config/http.config.js";
 import { configureApp } from "../dist/configure-app.js";
+import { BoardAccessChanges } from "../dist/modules/boards/board-access-changes.js";
 import { BoardSyncGateway } from "../dist/modules/boards/board-sync.gateway.js";
 import { BoardSyncService, MAX_BOARDS } from "../dist/modules/boards/board-sync.service.js";
 import { PrismaService } from "../dist/prisma/prisma.service.js";
+import { EMAIL, OTHER_SECRET, TEST_SECRET, USER_ID } from "./auth-app.mjs";
 
 const file = {
   id: "image-file",
@@ -49,19 +53,32 @@ const element = {
 const updatedElement = { ...element, x: 100 };
 
 const timeout = 5_000;
+const defaultBoardId = "ac000000-0000-4000-8000-000000000001";
+const firstBoardId = "ac000000-0000-4000-8000-000000000002";
+const secondBoardId = "ac000000-0000-4000-8000-000000000003";
+const thirdBoardId = "ac000000-0000-4000-8000-000000000004";
+const missingBoardId = "ac000000-0000-4000-8000-000000000005";
+const editorId = "ac000000-0000-4000-8000-000000000006";
+const viewerId = "ac000000-0000-4000-8000-000000000007";
+const strangerId = "ac000000-0000-4000-8000-000000000008";
 const emptySnapshot = { elements: [], files: {} };
-const testAuthConfig = readAuthConfig({
-  JWT_ACCESS_SECRET: "test-access-secret-at-least-32-characters",
-});
+const testAuthConfig = readAuthConfig({ JWT_ACCESS_SECRET: TEST_SECRET });
+const user = {
+  id: USER_ID,
+  email: EMAIL,
+  name: "Аня",
+  avatarUrl: null,
+  createdAt: new Date("2026-12-02T10:00:00.000Z"),
+};
 
-async function listen(port = 0, http = readHttpConfig({ NODE_ENV: "test" })) {
+async function listen(port, http, prisma) {
   const module = await Test.createTestingModule({ imports: [AppModule] })
     .overrideProvider(authConfig.KEY)
     .useValue(testAuthConfig)
     .overrideProvider(httpConfig.KEY)
     .useValue(http)
     .overrideProvider(PrismaService)
-    .useValue({ $queryRaw: async () => [{ "?column?": 1 }] })
+    .useValue(prisma)
     .compile();
   const app = module.createNestApplication({ logger: false });
   configureApp(app);
@@ -69,9 +86,58 @@ async function listen(port = 0, http = readHttpConfig({ NODE_ENV: "test" })) {
   return app;
 }
 
-async function startRoom(t, http) {
-  let app = await listen(0, http);
+async function startRoom(t, http = readHttpConfig({ NODE_ENV: "test" })) {
+  const boards = new Map(
+    [defaultBoardId, firstBoardId, secondBoardId, thirdBoardId].map((id) => [
+      id,
+      {
+        id,
+        ownerId: USER_ID,
+        deletedAt: null,
+        members: [
+          { userId: editorId, role: "editor" },
+          { userId: viewerId, role: "viewer" },
+        ],
+      },
+    ]),
+  );
+  const prisma = {
+    user: {
+      findUnique: async ({ where: { id } }) =>
+        [USER_ID, editorId, viewerId, strangerId].includes(id) ? { ...user, id } : null,
+    },
+    board: {
+      async findUnique({ where: { id }, select }) {
+        const board = boards.get(id);
+        if (!board || board.deletedAt) return null;
+        const { userId } = select.members.where;
+        return { ...board, members: board.members.filter((member) => member.userId === userId) };
+      },
+      async update({ where: { id }, data }) {
+        const updated = { ...boards.get(id), ...data };
+        boards.set(id, updated);
+        return updated;
+      },
+    },
+    async $queryRaw(query, boardId, userId) {
+      if (boardId === undefined) return [{ "?column?": 1 }];
+      const board = boards.get(boardId);
+      if (query.join("").includes("FOR SHARE")) {
+        return board.members.filter((member) => member.userId === userId);
+      }
+      return board &&
+        !board.deletedAt &&
+        (board.ownerId === userId || board.members.some((member) => member.userId === userId))
+        ? [{ ownerId: board.ownerId }]
+        : [];
+    },
+    $executeRaw: async () => 0,
+    $transaction: async (run) => run(prisma),
+  };
+  let app = await listen(0, http, prisma);
   const url = await app.getUrl();
+  const jwt = app.get(JwtService);
+  const accessToken = jwt.sign({ sub: USER_ID });
   const { port } = new URL(url);
   const sockets = [];
   t.after(async () => {
@@ -79,16 +145,22 @@ async function startRoom(t, http) {
     await app?.close();
   });
 
-  async function connect(boardId = "default", extraHeaders) {
+  function openSocket(options) {
     const socket = io(url, {
       autoConnect: false,
       forceNew: true,
       path: "/board-sync",
       transports: ["websocket"],
       reconnectionDelay: 50,
-      extraHeaders,
+      auth: { accessToken },
+      ...options,
     });
     sockets.push(socket);
+    return socket;
+  }
+
+  async function connect(boardId = defaultBoardId, options) {
+    const socket = openSocket(options);
     const connected = once(socket, "connect", { signal: AbortSignal.timeout(timeout) });
     const patches = on(socket, "patch", { signal: AbortSignal.timeout(timeout) });
     socket.connect();
@@ -113,6 +185,7 @@ async function startRoom(t, http) {
     return {
       socket,
       snapshot: joined?.snapshot,
+      role: joined?.role,
       join,
       async leave(boardId) {
         const ack = await socket.timeout(timeout).emitWithAck("board.leave", { boardId });
@@ -133,10 +206,21 @@ async function startRoom(t, http) {
   async function restart() {
     await app.close();
     app = undefined;
-    app = await listen(Number(port), http);
+    app = await listen(Number(port), http, prisma);
   }
 
-  return { connect, restart, url, service: app.get(BoardSyncService) };
+  return {
+    accessToken,
+    accessChanges: app.get(BoardAccessChanges),
+    boards,
+    connect,
+    jwt,
+    openSocket,
+    prisma,
+    restart,
+    url,
+    service: app.get(BoardSyncService),
+  };
 }
 
 test("the API serves HTTP and accepts board patches on the same port", async (t) => {
@@ -159,24 +243,368 @@ test("the API serves HTTP and accepts board patches on the same port", async (t)
   assert.deepEqual(await sender.receive(), moved);
 });
 
-test("global HTTP auth guards protect REST while Socket.IO keeps its existing protocol", async (t) => {
-  const { connect, url } = await startRoom(t);
+test("REST and Socket.IO accept the same access token", async (t) => {
+  const connected = t.mock.method(BoardSyncGateway.prototype, "handleConnection");
+  const { accessToken, connect, jwt, url } = await startRoom(t);
   const me = await fetch(new URL("/api/v1/auth/me", url));
   assert.equal(me.status, 401);
 
-  const otherOrigin = await fetch(new URL("/api/v1/auth/logout", url), {
-    method: "POST",
-    headers: { Origin: "https://untrusted.example" },
+  const authenticated = await fetch(new URL("/api/v1/auth/me", url), {
+    headers: { Authorization: `Bearer ${accessToken}` },
   });
-  assert.equal(otherOrigin.status, 403);
+  assert.equal(authenticated.status, 200);
+  assert.equal((await authenticated.json()).id, USER_ID);
 
-  const client = await connect("without-jwt");
-  assert.deepEqual(client.snapshot, emptySnapshot);
-  assert.deepEqual(await client.patch(element, null, {}), {
-    ok: true,
-    data: { elements: [{ element, revision: 1 }], files: {} },
+  const expiredToken = jwt.sign({ sub: USER_ID }, { expiresIn: -1 });
+  const expired = await fetch(new URL("/api/v1/auth/me", url), {
+    headers: { Authorization: `Bearer ${expiredToken}` },
   });
-  assert.deepEqual(await client.leave("without-jwt"), { ok: true });
+  assert.equal(expired.status, 401);
+
+  await connect(null);
+  assert.equal(connected.mock.callCount(), 1);
+  assert.deepEqual(connected.mock.calls[0].arguments[0].data, {
+    userId: USER_ID,
+    expiresAt: jwt.decode(accessToken).exp * 1000,
+  });
+});
+
+async function expectConnectionError(socket, code) {
+  const error = once(socket, "connect_error", { signal: AbortSignal.timeout(timeout) });
+  socket.connect();
+  const [result] = await error;
+  assert.equal(result.message, code);
+  assert.deepEqual(result.data, BoardSyncConnectErrorSchema.parse({ code }));
+  assert.equal(socket.connected, false);
+}
+
+test("Socket.IO rejects invalid credentials before the gateway handles a connection", async (t) => {
+  const connected = t.mock.method(BoardSyncGateway.prototype, "handleConnection");
+  const { jwt, openSocket } = await startRoom(t);
+  const signerWithoutExpiry = new JwtService({ secret: TEST_SECRET });
+  const cases = [
+    ["missing token", {}, "unauthorized"],
+    ["non-string token", { accessToken: 42 }, "unauthorized"],
+    ["malformed token", { accessToken: "not-a-token" }, "unauthorized"],
+    [
+      "other signature",
+      { accessToken: jwt.sign({ sub: USER_ID }, { secret: OTHER_SECRET }) },
+      "unauthorized",
+    ],
+    ["expired token", { accessToken: jwt.sign({ sub: USER_ID }, { expiresIn: -1 }) }, "expired"],
+    ["missing subject", { accessToken: jwt.sign({}) }, "unauthorized"],
+    ["missing expiry", { accessToken: signerWithoutExpiry.sign({ sub: USER_ID }) }, "unauthorized"],
+    ["missing user", { accessToken: jwt.sign({ sub: "missing-user" }) }, "unauthorized"],
+  ];
+  for (const [description, auth, code] of cases) {
+    await t.test(description, async () => {
+      await expectConnectionError(openSocket({ auth, reconnection: false }), code);
+    });
+  }
+  assert.equal(connected.mock.callCount(), 0);
+});
+
+test("Socket.IO rejects a user lookup failure without exposing the database error", async (t) => {
+  const { openSocket, prisma } = await startRoom(t);
+  t.mock.method(prisma.user, "findUnique", async () => {
+    throw new Error("private database details");
+  });
+  await expectConnectionError(openSocket({ reconnection: false }), "internal");
+});
+
+test("the JWT deadline disconnects a passive socket and releases its membership", async (t) => {
+  const { connect, jwt, service } = await startRoom(t);
+  const released = t.mock.method(service, "releaseBoard");
+  const accessToken = jwt.sign({ sub: USER_ID }, { expiresIn: 2 });
+  const { socket } = await connect(defaultBoardId, { auth: { accessToken } });
+  const [reason] = await once(socket, "disconnect", { signal: AbortSignal.timeout(timeout) });
+
+  assert.equal(reason, "io server disconnect");
+  assert.equal(socket.connected, false);
+  assert.deepEqual(
+    released.mock.calls.map(({ arguments: args }) => args),
+    [[defaultBoardId]],
+  );
+});
+
+test("disconnect clears the socket's expiry timer", (t) => {
+  t.mock.timers.enable({ apis: ["Date", "setTimeout"] });
+  const gateway = new BoardSyncGateway(new BoardSyncService(), null, null, null, null);
+  const client = new EventEmitter();
+  client.conn = new EventEmitter();
+  client.connected = true;
+  client.data = { expiresAt: Date.now() + 1_000 };
+  client.disconnect = t.mock.fn();
+
+  gateway.handleConnection(client);
+  client.emit("disconnect");
+  t.mock.timers.tick(1_000);
+  assert.equal(client.disconnect.mock.callCount(), 0);
+});
+
+test("an expired join is rejected before the board can be read", async (t) => {
+  const { connect, jwt, prisma } = await startRoom(t);
+  const accessToken = jwt.sign({ sub: USER_ID }, { expiresIn: 5 });
+  const client = await connect(null, { auth: { accessToken } });
+  const disconnected = once(client.socket, "disconnect", { signal: AbortSignal.timeout(timeout) });
+  const read = t.mock.method(prisma.board, "findUnique");
+  // Сдвигаем абсолютное время без исполнения таймера сокета.
+  t.mock.method(Date, "now", () => jwt.decode(accessToken).exp * 1000);
+
+  const [, [reason]] = await Promise.all([
+    assert.rejects(client.join(defaultBoardId)),
+    disconnected,
+  ]);
+  assert.equal(reason, "io server disconnect");
+  assert.equal(read.mock.callCount(), 0);
+});
+
+test("a token that expires while reading access cannot receive a snapshot", async (t) => {
+  const { connect, jwt, prisma, service } = await startRoom(t);
+  const accessToken = jwt.sign({ sub: USER_ID }, { expiresIn: 5 });
+  const client = await connect(null, { auth: { accessToken } });
+  const disconnected = once(client.socket, "disconnect", { signal: AbortSignal.timeout(timeout) });
+  const findUnique = prisma.board.findUnique;
+  t.mock.method(prisma.board, "findUnique", async (args) => {
+    const board = await findUnique(args);
+    t.mock.method(Date, "now", () => jwt.decode(accessToken).exp * 1000);
+    return board;
+  });
+  const snapshot = t.mock.method(service, "getSnapshot");
+
+  await Promise.all([assert.rejects(client.join(defaultBoardId)), disconnected]);
+  assert.equal(snapshot.mock.callCount(), 0);
+});
+
+test("an expired patch disconnects its sender without applying changes", async (t) => {
+  const { connect, jwt, service } = await startRoom(t);
+  const accessToken = jwt.sign({ sub: USER_ID }, { expiresIn: 5 });
+  const client = await connect(defaultBoardId, { auth: { accessToken } });
+  const disconnected = once(client.socket, "disconnect", { signal: AbortSignal.timeout(timeout) });
+  t.mock.method(Date, "now", () => jwt.decode(accessToken).exp * 1000);
+
+  const [, [reason]] = await Promise.all([
+    assert.rejects(client.patch(element, null, {})),
+    disconnected,
+  ]);
+  assert.equal(reason, "io server disconnect");
+  assert.deepEqual(service.getSnapshot(defaultBoardId), emptySnapshot);
+});
+
+test("a broadcast skips an expired receiver even before its timer runs", async (t) => {
+  const { connect, jwt } = await startRoom(t);
+  const accessToken = jwt.sign({ sub: viewerId }, { expiresIn: 5 });
+  const viewer = await connect(defaultBoardId, { auth: { accessToken } });
+  const owner = await connect();
+  const peer = await connect();
+  const leaked = t.mock.fn();
+  viewer.socket.on("patch", leaked);
+  const disconnected = once(viewer.socket, "disconnect", { signal: AbortSignal.timeout(timeout) });
+  t.mock.method(Date, "now", () => jwt.decode(accessToken).exp * 1000);
+
+  const applied = await owner.patch(element, null, {});
+  assert.equal(applied.ok, true);
+  assert.deepEqual(await peer.receive(), applied.data);
+  await disconnected;
+  assert.equal(leaked.mock.callCount(), 0);
+});
+
+test("join hides unavailable boards without reserving or returning their scene", async (t) => {
+  const { boards, connect, jwt, service } = await startRoom(t);
+  const owner = await connect();
+  assert.equal((await owner.patch(element, null, {})).ok, true);
+  boards.get(firstBoardId).deletedAt = new Date();
+
+  const client = await connect(null, { auth: { accessToken: jwt.sign({ sub: strangerId }) } });
+  const reserve = t.mock.method(service, "retainBoard");
+  const snapshot = t.mock.method(service, "getSnapshot");
+  for (const boardId of [defaultBoardId, firstBoardId, missingBoardId]) {
+    assert.deepEqual(await client.join(boardId), { ok: false, reason: "not-found" });
+  }
+  assert.deepEqual(await client.patch(updatedElement, 1, {}), { ok: false, reason: "not-joined" });
+  assert.equal(reserve.mock.callCount(), 0);
+  assert.equal(snapshot.mock.callCount(), 0);
+});
+
+test("a repeated join that discovers loss of access clears the old subscription", async (t) => {
+  const { boards, connect, jwt } = await startRoom(t);
+  const editor = await connect(defaultBoardId, {
+    auth: { accessToken: jwt.sign({ sub: editorId }) },
+  });
+  const disconnected = once(editor.socket, "disconnect", { signal: AbortSignal.timeout(timeout) });
+  const board = boards.get(defaultBoardId);
+  board.members = board.members.filter(({ userId }) => userId !== editorId);
+
+  assert.deepEqual(await editor.join(defaultBoardId), { ok: false, reason: "not-found" });
+  await disconnected;
+});
+
+test("viewer receives updates but cannot edit elements or files, and patch does not query Prisma", async (t) => {
+  const { connect, jwt, prisma, service } = await startRoom(t);
+  const editor = await connect(defaultBoardId, {
+    auth: { accessToken: jwt.sign({ sub: editorId }) },
+  });
+  const viewer = await connect(defaultBoardId, {
+    auth: { accessToken: jwt.sign({ sub: viewerId }) },
+  });
+  assert.equal(editor.role, "editor");
+  assert.equal(viewer.role, "viewer");
+  assert.deepEqual(viewer.snapshot, emptySnapshot);
+
+  const transaction = t.mock.method(prisma, "$transaction");
+  const findBoard = t.mock.method(prisma.board, "findUnique");
+  const findUser = t.mock.method(prisma.user, "findUnique");
+  const forbidden = { ok: false, reason: "forbidden" };
+  assert.deepEqual(await viewer.patch(element, null, {}), forbidden);
+  const files = { [file.id]: file };
+  assert.deepEqual(
+    await viewer.socket.timeout(timeout).emitWithAck("patch", { changes: [], files }),
+    forbidden,
+  );
+  assert.deepEqual(service.getSnapshot(defaultBoardId), emptySnapshot);
+
+  const accepted = await editor.patch(element, null, files);
+  assert.equal(accepted.ok, true);
+  assert.deepEqual(await viewer.receive(), accepted.data);
+  assert.equal(transaction.mock.callCount(), 0);
+  assert.equal(findBoard.mock.callCount(), 0);
+  assert.equal(findUser.mock.callCount(), 0);
+});
+
+test("REST deletion blocks joins and patches until commit and disconnects passive readers", async (t) => {
+  const { accessToken, connect, jwt, prisma, url } = await startRoom(t);
+  const owner = await connect();
+  const viewer = await connect(defaultBoardId, {
+    auth: { accessToken: jwt.sign({ sub: viewerId }) },
+  });
+  const newcomer = await connect(null);
+  const otherBoard = await connect(firstBoardId);
+  const beforeCommit = Promise.withResolvers();
+  const commit = Promise.withResolvers();
+  t.after(() => commit.resolve());
+  const transaction = prisma.$transaction;
+  t.mock.method(prisma, "$transaction", async (run, options) => {
+    const result = await transaction(run, options);
+    if (options.isolationLevel === "ReadCommitted") {
+      beforeCommit.resolve();
+      await commit.promise;
+    }
+    return result;
+  });
+
+  const deletion = fetch(new URL(`/api/v1/boards/${defaultBoardId}`, url), {
+    method: "DELETE",
+    headers: { Authorization: `Bearer ${accessToken}` },
+  });
+  await beforeCommit.promise;
+  assert.equal(viewer.socket.connected, true);
+  assert.deepEqual(await owner.patch(element, null, {}), { ok: false, reason: "busy" });
+  assert.deepEqual(await newcomer.join(defaultBoardId), { ok: false, reason: "busy" });
+  assert.equal((await otherBoard.patch(element, null, {})).ok, true);
+
+  const disconnected = [owner, viewer].map(({ socket }) =>
+    once(socket, "disconnect", { signal: AbortSignal.timeout(timeout) }),
+  );
+  commit.resolve();
+  assert.equal((await deletion).status, 204);
+  await Promise.all(disconnected);
+  assert.deepEqual(await newcomer.join(defaultBoardId), { ok: false, reason: "not-found" });
+  assert.equal(otherBoard.socket.connected, true);
+});
+
+test("a failed delete keeps the sockets and releases the access block", async (t) => {
+  const { accessToken, connect, jwt, prisma, url } = await startRoom(t);
+  const owner = await connect();
+  const viewer = await connect(defaultBoardId, {
+    auth: { accessToken: jwt.sign({ sub: viewerId }) },
+  });
+  const beforeRollback = Promise.withResolvers();
+  const rollback = Promise.withResolvers();
+  t.after(() => rollback.resolve());
+  t.mock.method(prisma.board, "update", async () => {
+    beforeRollback.resolve();
+    await rollback.promise;
+    throw new Error("write aborted");
+  });
+
+  const deletion = fetch(new URL(`/api/v1/boards/${defaultBoardId}`, url), {
+    method: "DELETE",
+    headers: { Authorization: `Bearer ${accessToken}` },
+  });
+  await beforeRollback.promise;
+  assert.deepEqual(await owner.patch(element, null, {}), { ok: false, reason: "busy" });
+  rollback.resolve();
+  assert.equal((await deletion).status, 500);
+
+  const result = await owner.patch(element, null, {});
+  assert.equal(result.ok, true);
+  assert.deepEqual(await viewer.receive(), result.data);
+  assert.equal((await connect()).role, "owner");
+});
+
+test("an unconfirmed commit disconnects the sockets before cached access can be used again", async (t) => {
+  const { accessToken, connect, prisma, url } = await startRoom(t);
+  const owner = await connect();
+  const newcomer = await connect(null);
+  const transaction = prisma.$transaction;
+  t.mock.method(prisma, "$transaction", async (run, options) => {
+    const result = await transaction(run, options);
+    if (options.isolationLevel === "ReadCommitted") throw new Error("commit reply lost");
+    return result;
+  });
+  const disconnected = once(owner.socket, "disconnect", { signal: AbortSignal.timeout(timeout) });
+  const response = await fetch(new URL(`/api/v1/boards/${defaultBoardId}`, url), {
+    method: "DELETE",
+    headers: { Authorization: `Bearer ${accessToken}` },
+  });
+  assert.equal(response.status, 500);
+  await disconnected;
+  assert.deepEqual(await newcomer.join(defaultBoardId), { ok: false, reason: "not-found" });
+});
+
+test("a member revoke disconnects every tab only on that board and rejects a stale join", async (t) => {
+  const { accessChanges, boards, connect, jwt, prisma } = await startRoom(t);
+  const editor = { auth: { accessToken: jwt.sign({ sub: editorId }) } };
+  const tabs = [await connect(defaultBoardId, editor), await connect(defaultBoardId, editor)];
+  const unaffected = await connect(firstBoardId, editor);
+  const owner = await connect();
+  const viewer = await connect(defaultBoardId, {
+    auth: { accessToken: jwt.sign({ sub: viewerId }) },
+  });
+  const newcomer = await connect(null, editor);
+
+  const readStarted = Promise.withResolvers();
+  const finishRead = Promise.withResolvers();
+  t.after(() => finishRead.resolve());
+  const findUnique = prisma.board.findUnique;
+  const heldRead = t.mock.method(prisma.board, "findUnique", async (args) => {
+    const board = await findUnique(args);
+    readStarted.resolve();
+    await finishRead.promise;
+    return board;
+  });
+  const joining = newcomer.join(defaultBoardId);
+  await readStarted.promise;
+
+  const disconnected = tabs.map(({ socket }) =>
+    once(socket, "disconnect", { signal: AbortSignal.timeout(timeout) }),
+  );
+  const finishChange = accessChanges.beginChange(defaultBoardId, editorId);
+  const board = boards.get(defaultBoardId);
+  board.members = board.members.filter(({ userId }) => userId !== editorId);
+  finishChange(true);
+  await Promise.all(disconnected);
+  assert.equal(unaffected.socket.connected, true);
+
+  finishRead.resolve();
+  assert.deepEqual(await joining, { ok: false, reason: "busy" });
+  heldRead.mock.restore();
+  assert.deepEqual(await newcomer.join(defaultBoardId), { ok: false, reason: "not-found" });
+  assert.deepEqual(await newcomer.patch(element, null, {}), { ok: false, reason: "not-joined" });
+
+  const result = await owner.patch(element, null, {});
+  assert.equal(result.ok, true);
+  assert.deepEqual(await viewer.receive(), result.data);
 });
 
 test("BoardSyncGateway accepts a linked move atomically and rejects the competing stale move", async (t) => {
@@ -244,7 +672,7 @@ test("BoardSyncGateway accepts a linked move atomically and rejects the competin
 
 test("BoardSyncGateway sends a new snapshot when Socket.IO reconnects after restart", async (t) => {
   const { connect, restart } = await startRoom(t);
-  const sender = await connect("restart-board");
+  const sender = await connect(defaultBoardId);
   assert.equal((await sender.patch(element, null, {})).ok, true);
 
   const originalId = sender.socket.id;
@@ -252,9 +680,10 @@ test("BoardSyncGateway sends a new snapshot when Socket.IO reconnects after rest
   await restart();
   await reconnected;
 
-  assert.deepEqual(await sender.join("restart-board"), {
+  assert.deepEqual(await sender.join(defaultBoardId), {
     ok: true,
-    boardId: "restart-board",
+    boardId: defaultBoardId,
+    role: "owner",
     snapshot: emptySnapshot,
   });
   assert.notEqual(sender.socket.id, originalId);
@@ -266,9 +695,9 @@ test("BoardSyncGateway sends a new snapshot when Socket.IO reconnects after rest
 
 test("boards isolate broadcasts, element IDs, files and revisions", async (t) => {
   const { connect } = await startRoom(t);
-  const first = await connect("first");
-  const second = await connect("second");
-  const secondPeer = await connect("second");
+  const first = await connect(firstBoardId);
+  const second = await connect(secondBoardId);
+  const secondPeer = await connect(secondBoardId);
   const firstFiles = { [file.id]: file };
   const secondFiles = { [file.id]: fileWithMetadata };
 
@@ -279,60 +708,62 @@ test("boards isolate broadcasts, element IDs, files and revisions", async (t) =>
   const expected = { elements: [{ element, revision: 1 }], files: secondFiles };
   // A boardId in patch cannot change the destination selected by board.join.
   const result = await second.socket.timeout(timeout).emitWithAck("patch", {
-    boardId: "first",
+    boardId: firstBoardId,
     changes: [{ element, baseRevision: null }],
     files: secondFiles,
   });
   assert.deepEqual(result, { ok: true, data: expected });
   assert.deepEqual(await secondPeer.receive(), expected);
-  const firstPeer = await connect("first");
+  const firstPeer = await connect(firstBoardId);
   const latest = { ...updatedElement, x: 300 };
   const firstPatch = { elements: [{ element: latest, revision: 3 }], files: {} };
   assert.deepEqual(await firstPeer.patch(latest, 2, {}), { ok: true, data: firstPatch });
   assert.deepEqual(await first.receive(), firstPatch);
 
-  assert.deepEqual((await connect("first")).snapshot, { ...firstPatch, files: firstFiles });
-  assert.deepEqual((await connect("second")).snapshot, expected);
+  assert.deepEqual((await connect(firstBoardId)).snapshot, { ...firstPatch, files: firstFiles });
+  assert.deepEqual((await connect(secondBoardId)).snapshot, expected);
 });
 
 test("a socket can only patch its joined board and stops receiving updates after switching or leaving", async (t) => {
   const { connect } = await startRoom(t);
   const client = await connect(null);
-  const first = await connect("first");
-  const second = await connect("second");
+  const first = await connect(firstBoardId);
+  const second = await connect(secondBoardId);
   const rejected = { ok: false, reason: "not-joined" };
   assert.deepEqual(await client.patch(element, null, {}), rejected);
 
   const patchFirst = await first.patch(element, null, {});
-  assert.deepEqual(await client.join("first"), {
+  assert.deepEqual(await client.join(firstBoardId), {
     ok: true,
-    boardId: "first",
+    boardId: firstBoardId,
+    role: "owner",
     snapshot: patchFirst.data,
   });
-  assert.deepEqual(await client.join("second"), {
+  assert.deepEqual(await client.join(secondBoardId), {
     ok: true,
-    boardId: "second",
+    boardId: secondBoardId,
+    role: "owner",
     snapshot: emptySnapshot,
   });
-  assert.deepEqual(await client.leave("first"), { ok: false });
+  assert.deepEqual(await client.leave(firstBoardId), { ok: false });
   assert.equal((await first.patch(updatedElement, 1, {})).ok, true);
 
   const patchSecond = await second.patch(element, null, {});
   assert.equal(patchSecond.ok, true);
   assert.deepEqual(await client.receive(), patchSecond.data);
-  assert.deepEqual(await client.leave("second"), { ok: true });
+  assert.deepEqual(await client.leave(secondBoardId), { ok: true });
   assert.deepEqual(await client.patch(updatedElement, 1, {}), rejected);
   assert.equal((await second.patch(updatedElement, 1, {})).ok, true);
 
-  const third = await connect("third");
-  await client.join("third");
+  const third = await connect(thirdBoardId);
+  await client.join(thirdBoardId);
   const patchThird = await third.patch({ ...element, id: "third-element" }, null, {});
   assert.deepEqual(await client.receive(), patchThird.data);
 });
 
 test("rejoining after the last socket reconnects restores its board and revision", async (t) => {
   const { connect } = await startRoom(t);
-  const client = await connect("retained");
+  const client = await connect(defaultBoardId);
   const { socket } = client;
   const files = { [file.id]: file };
   const originalId = socket.id;
@@ -343,9 +774,10 @@ test("rejoining after the last socket reconnects restores its board and revision
   await reconnected;
   assert.notEqual(socket.id, originalId);
   assert.deepEqual(await client.patch(updatedElement, 1, {}), { ok: false, reason: "not-joined" });
-  assert.deepEqual(await client.join("retained"), {
+  assert.deepEqual(await client.join(defaultBoardId), {
     ok: true,
-    boardId: "retained",
+    boardId: defaultBoardId,
+    role: "owner",
     snapshot: { elements: [{ element, revision: 1 }], files },
   });
   assert.deepEqual(await client.patch(updatedElement, 1, {}), {
@@ -356,7 +788,7 @@ test("rejoining after the last socket reconnects restores its board and revision
 
 test("invalid board IDs are rejected without changing membership", async (t) => {
   const { connect } = await startRoom(t);
-  const client = await connect("valid-Board_1");
+  const client = await connect(defaultBoardId);
   for (const boardId of [
     undefined,
     null,
@@ -373,7 +805,7 @@ test("invalid board IDs are rejected without changing membership", async (t) => 
     assert.deepEqual(await client.leave(boardId), { ok: false });
   }
   assert.equal((await client.patch(element, null, {})).ok, true);
-  assert.equal((await connect("valid-Board_1")).snapshot.elements.length, 1);
+  assert.equal((await connect(defaultBoardId)).snapshot.elements.length, 1);
 });
 
 for (const [name, validFile] of [
@@ -453,23 +885,19 @@ for (const [name, invalidFile] of [
 test("production WebSocket Upgrade uses configured public origins and keeps Origin-less Node clients", async (t) => {
   const origin = "https://boards.example";
   const http = readHttpConfig({ NODE_ENV: "production", ALLOWED_ORIGINS: origin });
-  const { connect, url } = await startRoom(t, http);
-  assert.deepEqual((await connect("allowed", { Origin: origin })).snapshot, emptySnapshot);
-  assert.deepEqual((await connect("node")).snapshot, emptySnapshot);
+  const { connect, openSocket } = await startRoom(t, http);
+  assert.deepEqual(
+    (await connect(defaultBoardId, { extraHeaders: { Origin: origin } })).snapshot,
+    emptySnapshot,
+  );
+  assert.deepEqual((await connect(defaultBoardId)).snapshot, emptySnapshot);
 
   for (const extraHeaders of [
     { Origin: "https://untrusted.example" },
     { Origin: "null" },
     { "Sec-Fetch-Site": "cross-site" },
   ]) {
-    const socket = io(url, {
-      forceNew: true,
-      autoConnect: false,
-      reconnection: false,
-      path: "/board-sync",
-      transports: ["websocket"],
-      extraHeaders,
-    });
+    const socket = openSocket({ reconnection: false, extraHeaders });
     try {
       const outcome = new Promise((resolve) => {
         socket.once("connect_error", resolve);
@@ -535,24 +963,25 @@ test("Engine.IO disconnects on an oversized message without updating the board",
 
 test("join, leave and patch return failure ACKs when the server throws", async (t) => {
   const { connect, service } = await startRoom(t);
-  const client = await connect("original");
+  const client = await connect(firstBoardId);
   const snapshot = t.mock.method(service, "getSnapshot", () => {
     throw new Error("snapshot");
   });
-  assert.deepEqual(await client.join("failed-room"), { ok: false, reason: "internal" });
+  assert.deepEqual(await client.join(secondBoardId), { ok: false, reason: "internal" });
   snapshot.mock.restore();
   assert.deepEqual(await client.patch(element, null, {}), { ok: false, reason: "not-joined" });
 
-  const peer = await connect("failed-room");
-  assert.deepEqual(await client.join("original"), {
+  const peer = await connect(secondBoardId);
+  assert.deepEqual(await client.join(firstBoardId), {
     ok: true,
-    boardId: "original",
+    boardId: firstBoardId,
+    role: "owner",
     snapshot: emptySnapshot,
   });
   const leave = t.mock.method(Socket.prototype, "leave", () => {
     throw new Error("leave");
   });
-  assert.deepEqual(await client.leave("original"), { ok: false });
+  assert.deepEqual(await client.leave(firstBoardId), { ok: false });
   leave.mock.restore();
 
   const apply = t.mock.method(service, "applyPatch", () => {
@@ -560,10 +989,11 @@ test("join, leave and patch return failure ACKs when the server throws", async (
   });
   assert.deepEqual(await client.patch(element, null, {}), { ok: false, reason: "internal" });
   apply.mock.restore();
-  assert.deepEqual(await client.leave("original"), { ok: true });
-  assert.deepEqual(await client.join("failed-room"), {
+  assert.deepEqual(await client.leave(firstBoardId), { ok: true });
+  assert.deepEqual(await client.join(secondBoardId), {
     ok: true,
-    boardId: "failed-room",
+    boardId: secondBoardId,
+    role: "owner",
     snapshot: emptySnapshot,
   });
   assert.equal((await peer.patch(element, null, {})).ok, true);
@@ -572,11 +1002,11 @@ test("join, leave and patch return failure ACKs when the server throws", async (
 
 test("join refuses capacity before leaving the current room", async (t) => {
   const { connect, service } = await startRoom(t);
-  const client = await connect("current");
-  const peer = await connect("current");
+  const client = await connect(firstBoardId);
+  const peer = await connect(firstBoardId);
   for (let i = 1; i < MAX_BOARDS; i++) assert.equal(service.retainBoard(`other-${i}`), true);
 
-  assert.deepEqual(await client.join("overflow"), { ok: false, reason: "capacity" });
+  assert.deepEqual(await client.join(secondBoardId), { ok: false, reason: "capacity" });
   const result = await client.patch(element, null, {});
   assert.equal(result.ok, true);
   assert.deepEqual(await peer.receive(), result.data);
@@ -585,16 +1015,22 @@ test("join refuses capacity before leaving the current room", async (t) => {
 test("repeated joins are throttled per socket", async (t) => {
   const { connect } = await startRoom(t);
   const client = await connect();
-  for (let i = 0; i < 7; i++) assert.equal((await client.join("default")).ok, true);
-  assert.deepEqual(await client.join("default"), { ok: false, reason: "busy" });
-  assert.equal((await (await connect()).join("default")).ok, true);
+  for (let i = 0; i < 7; i++) assert.equal((await client.join(defaultBoardId)).ok, true);
+  assert.deepEqual(await client.join(defaultBoardId), { ok: false, reason: "busy" });
+  assert.equal((await (await connect()).join(defaultBoardId)).ok, true);
 });
 
 test("a slow Engine.IO connection is closed when its outgoing queue grows", async (t) => {
-  const gateway = new BoardSyncGateway(new BoardSyncService());
+  const gateway = new BoardSyncGateway(new BoardSyncService(), null, null, null, null);
   const connection = new EventEmitter();
   connection.close = t.mock.fn();
-  gateway.handleConnection({ conn: connection });
+  gateway.handleConnection({
+    conn: connection,
+    connected: true,
+    data: { expiresAt: Date.now() + 60_000 },
+    once: connection.once.bind(connection),
+  });
+  t.after(() => connection.emit("disconnect"));
 
   const data = "x".repeat(7 * 1024 * 1024);
   connection.emit("packetCreate", { data });
@@ -613,7 +1049,10 @@ test("a slow Engine.IO connection is closed when its outgoing queue grows", asyn
 });
 
 test("production REST and browser Upgrade reject localhost when no origins are configured", async (t) => {
-  const { url, connect } = await startRoom(t, readHttpConfig({ NODE_ENV: "production" }));
+  const { url, connect, openSocket } = await startRoom(
+    t,
+    readHttpConfig({ NODE_ENV: "production" }),
+  );
   const origin = "http://localhost:3000";
   const logout = await fetch(new URL("/api/v1/auth/logout", url), {
     method: "POST",
@@ -622,15 +1061,10 @@ test("production REST and browser Upgrade reject localhost when no origins are c
   assert.equal(logout.status, 403);
   assert.equal(logout.headers.get("access-control-allow-origin"), null);
 
-  const socket = io(url, {
-    autoConnect: false,
+  const socket = openSocket({
     reconnection: false,
-    forceNew: true,
-    path: "/board-sync",
-    transports: ["websocket"],
     extraHeaders: { Origin: origin },
   });
-  t.after(() => socket.disconnect());
   const result = Promise.race([
     once(socket, "connect_error", { signal: AbortSignal.timeout(timeout) }).then(() => "rejected"),
     once(socket, "connect", { signal: AbortSignal.timeout(timeout) }).then(() => "accepted"),
@@ -653,16 +1087,16 @@ test(
       observed.push(id);
       onRelease?.();
     });
-    const client = await connect("first");
-    const peer = await connect("second");
-    assert.equal((await client.join("second")).ok, true);
-    assert.deepEqual(await client.leave("second"), { ok: true });
+    const client = await connect(firstBoardId);
+    const peer = await connect(secondBoardId);
+    assert.equal((await client.join(secondBoardId)).ok, true);
+    assert.deepEqual(await client.leave(secondBoardId), { ok: true });
 
     const lastReleased = new Promise((resolve) => {
       onRelease = resolve;
     });
     peer.socket.disconnect();
     await lastReleased;
-    assert.deepEqual(observed, ["first", "second", "second"]);
+    assert.deepEqual(observed, [firstBoardId, secondBoardId, secondBoardId]);
   },
 );

@@ -11,6 +11,7 @@ import { ZodValidationPipe } from "nestjs-zod";
 import { authConfig } from "../dist/config/auth.config.js";
 import { httpConfig } from "../dist/config/http.config.js";
 import { HttpExceptionFilter } from "../dist/errors/http-exception.filter.js";
+import { AccessTokenService } from "../dist/modules/auth/access-token.service.js";
 import { AuthController } from "../dist/modules/auth/auth.controller.js";
 import { AuthService } from "../dist/modules/auth/auth.service.js";
 import { AccessTokenGuard } from "../dist/modules/auth/guards/access-token.guard.js";
@@ -67,6 +68,7 @@ export async function startAuthApp(
     ],
     controllers: [AuthController, ...controllers],
     providers: [
+      AccessTokenService,
       AuthService,
       { provide: APP_GUARD, useClass: TrustedOriginGuard },
       { provide: APP_GUARD, useClass: AccessTokenGuard },

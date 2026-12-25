@@ -1,10 +1,13 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
+import { once } from "node:events";
 import { test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import { BoardCardSchema } from "@packages/contracts";
+import { io } from "socket.io-client";
 import { PrismaClient } from "../../dist/generated/prisma/client.js";
 import { BoardAccessService } from "../../dist/modules/boards/board-access.service.js";
+import { BoardAccessChanges } from "../../dist/modules/boards/board-access-changes.js";
 import { BoardsRepository } from "../../dist/modules/boards/boards.repository.js";
 import { BoardsService } from "../../dist/modules/boards/boards.service.js";
 import { createPrismaAdapter } from "../../dist/prisma/prisma.adapter.js";
@@ -15,7 +18,11 @@ const missing = { code: "BOARD_NOT_FOUND" };
 const forbidden = { code: "BOARD_FORBIDDEN" };
 
 function service(client) {
-  return new BoardsService(new BoardsRepository(client), new BoardAccessService());
+  return new BoardsService(
+    new BoardsRepository(client),
+    new BoardAccessService(),
+    new BoardAccessChanges(),
+  );
 }
 
 async function fixture(db) {
@@ -407,6 +414,57 @@ test("board operations on PostgreSQL", async (t) => {
         await assert.rejects(boards.remove(user, id), missing);
       }
     });
+
+    await t.test(
+      "committed REST deletion disconnects passive sockets, a rolled back write does not",
+      async (t) => {
+        const { owner, viewer, id } = await fixture(db);
+        let abortWrite = true;
+        const prisma = db.$extends({
+          query: {
+            board: {
+              async update({ args, query }) {
+                const updated = await query(args);
+                if (abortWrite && args.data.deletedAt)
+                  throw new Error("force rollback after SQL UPDATE");
+                return updated;
+              },
+            },
+          },
+        });
+        const { app, jwt, request } = await startBoardsApp(t, prisma);
+        const socket = io(await app.getUrl(), {
+          path: "/board-sync",
+          transports: ["websocket"],
+          auth: { accessToken: jwt.sign({ sub: viewer }) },
+          autoConnect: false,
+          reconnection: false,
+        });
+        t.after(() => socket.disconnect());
+        const connected = once(socket, "connect", { signal: AbortSignal.timeout(5_000) });
+        socket.connect();
+        await connected;
+        const join = () => socket.timeout(5_000).emitWithAck("board.join", { boardId: id });
+        const snapshot = {
+          ok: true,
+          boardId: id,
+          role: "viewer",
+          snapshot: { elements: [], files: {} },
+        };
+        assert.deepEqual(await join(), snapshot);
+
+        const path = `/api/v1/boards/${id}`;
+        assert.equal((await request("DELETE", path, { userId: owner })).status, 500);
+        assert.equal((await db.board.findUniqueOrThrow({ where: { id } })).deletedAt, null);
+        assert.deepEqual(await join(), snapshot);
+
+        abortWrite = false;
+        const disconnected = once(socket, "disconnect", { signal: AbortSignal.timeout(5_000) });
+        assert.equal((await request("DELETE", path, { userId: owner })).status, 204);
+        await disconnected;
+        assert.ok((await db.board.findUniqueOrThrow({ where: { id } })).deletedAt);
+      },
+    );
 
     for (const change of ["delete", "revoke", "downgrade"]) {
       await t.test(
