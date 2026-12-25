@@ -4,6 +4,7 @@ import { APP_GUARD } from "@nestjs/core";
 import { JwtModule } from "@nestjs/jwt";
 import { ThrottlerModule } from "@nestjs/throttler";
 import { authConfig } from "../../config/auth.config.js";
+import { AccessTokenService } from "./access-token.service.js";
 import { AuthController } from "./auth.controller.js";
 import { AuthService } from "./auth.service.js";
 import { AccessTokenGuard } from "./guards/access-token.guard.js";
@@ -25,6 +26,7 @@ export const AUTH_THROTTLE = { ttl: 60_000, limit: 60 };
   ],
   controllers: [AuthController],
   providers: [
+    AccessTokenService,
     AuthService,
     RefreshSessionCleanupService,
     // Глобальные guard'ы идут в порядке регистрации: сначала CSRF, потом
@@ -32,5 +34,6 @@ export const AUTH_THROTTLE = { ttl: 60_000, limit: 60 };
     { provide: APP_GUARD, useClass: TrustedOriginGuard },
     { provide: APP_GUARD, useClass: AccessTokenGuard },
   ],
+  exports: [AccessTokenService],
 })
 export class AuthModule {}

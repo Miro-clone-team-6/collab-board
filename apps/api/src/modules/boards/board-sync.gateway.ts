@@ -5,6 +5,7 @@ import {
   MessageBody,
   type OnGatewayConnection,
   type OnGatewayDisconnect,
+  type OnGatewayInit,
   SubscribeMessage,
   WebSocketGateway,
 } from "@nestjs/websockets";
@@ -16,10 +17,13 @@ import {
   type BoardLeaveAck,
   BoardLeaveSchema,
   type BoardPatchAck,
+  BoardSyncAuthSchema,
   type BoardSyncClientEvents,
+  type BoardSyncConnectError,
   type BoardSyncServerEvents,
 } from "@packages/contracts";
-import type { Socket } from "socket.io";
+import type { Server, Socket } from "socket.io";
+import { AccessTokenService } from "../auth/access-token.service.js";
 import { BoardSyncService } from "./board-sync.service.js";
 
 const MAX_JOIN_BURST = 8;
@@ -29,22 +33,72 @@ const MAX_QUEUED_PACKETS = 64;
 
 const roomName = (boardId: BoardId) => `board:${boardId}`;
 
+type BoardSocketData = {
+  userId: string;
+  expiresAt: number;
+  boardId?: BoardId;
+  changingBoard?: boolean;
+  joinBudget?: { tokens: number; at: number };
+};
+
 type BoardSocket = Socket<
   BoardSyncClientEvents,
   BoardSyncServerEvents,
   Record<never, never>,
-  { boardId?: BoardId; changingBoard?: boolean; joinBudget?: { tokens: number; at: number } }
+  BoardSocketData
 >;
+
+type BoardSyncServer = Server<
+  BoardSyncClientEvents,
+  BoardSyncServerEvents,
+  Record<never, never>,
+  BoardSocketData
+>;
+
+function connectionError(code: BoardSyncConnectError["code"]) {
+  return Object.assign(new Error(code), { data: { code } });
+}
 
 @WebSocketGateway({
   path: "/board-sync",
   transports: ["websocket"],
   maxHttpBufferSize: BOARD_SYNC_MAX_MESSAGE_BYTES,
 })
-export class BoardSyncGateway implements OnGatewayConnection, OnGatewayDisconnect {
+export class BoardSyncGateway
+  implements OnGatewayInit<BoardSyncServer>, OnGatewayConnection, OnGatewayDisconnect
+{
   private readonly logger = new Logger(BoardSyncGateway.name);
 
-  constructor(private readonly boardSync: BoardSyncService) {}
+  constructor(
+    private readonly boardSync: BoardSyncService,
+    private readonly accessTokens: AccessTokenService,
+  ) {}
+
+  afterInit(server: BoardSyncServer): void {
+    server.use(async (client, next) => {
+      const auth = BoardSyncAuthSchema.safeParse(client.handshake.auth);
+      if (!auth.success) return next(connectionError("unauthorized"));
+
+      try {
+        const result = await this.accessTokens.authenticate(auth.data.accessToken);
+        if (result.user === null) return next(connectionError(result.reason));
+
+        const { expiresAt } = result;
+        if (expiresAt === undefined || !Number.isFinite(expiresAt)) {
+          return next(connectionError("unauthorized"));
+        }
+        if (expiresAt <= Date.now()) return next(connectionError("expired"));
+
+        client.data.userId = result.user.id;
+        client.data.expiresAt = expiresAt;
+      } catch {
+        this.logger.error("Board sync authentication failed");
+        return next(connectionError("internal"));
+      }
+
+      next();
+    });
+  }
 
   handleConnection(client: BoardSocket): void {
     const connection = client.conn;

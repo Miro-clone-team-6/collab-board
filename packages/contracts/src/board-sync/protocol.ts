@@ -8,6 +8,11 @@ import {
   BoardVersionedElementsSchema,
 } from "./scene";
 
+export const BoardSyncAuthSchema = z.object({ accessToken: z.string().min(1) });
+export const BoardSyncConnectErrorSchema = z.object({
+  code: z.enum(["unauthorized", "expired", "internal"]),
+});
+
 export const BoardIdSchema = z.string().regex(/^[A-Za-z0-9_-]{1,64}$/);
 const boardRequestSchema = z.object({ boardId: BoardIdSchema });
 export const BoardJoinSchema = boardRequestSchema;
@@ -43,6 +48,8 @@ export const BoardPatchAckSchema = z.union([
   BoardPatchRejectionSchema,
 ]);
 
+export type BoardSyncAuth = z.infer<typeof BoardSyncAuthSchema>;
+export type BoardSyncConnectError = z.infer<typeof BoardSyncConnectErrorSchema>;
 export type BoardId = z.infer<typeof BoardIdSchema>;
 export type BoardJoin = z.infer<typeof BoardJoinSchema>;
 export type BoardLeave = z.infer<typeof BoardLeaveSchema>;

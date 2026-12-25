@@ -1,4 +1,5 @@
 import { Module } from "@nestjs/common";
+import { AuthModule } from "../auth/auth.module.js";
 import { BoardAccessService } from "./board-access.service.js";
 import { BoardSyncGateway } from "./board-sync.gateway.js";
 import { BoardSyncService } from "./board-sync.service.js";
@@ -7,6 +8,7 @@ import { BoardsRepository } from "./boards.repository.js";
 import { BoardsService } from "./boards.service.js";
 
 @Module({
+  imports: [AuthModule],
   controllers: [BoardsController],
   providers: [
     BoardSyncGateway,

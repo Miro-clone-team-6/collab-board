@@ -2,12 +2,14 @@ import "reflect-metadata";
 import assert from "node:assert/strict";
 import { EventEmitter, on, once } from "node:events";
 import { test } from "node:test";
+import { JwtService } from "@nestjs/jwt";
 import { Test } from "@nestjs/testing";
 import {
   BOARD_SYNC_MAX_MESSAGE_BYTES,
   BoardJoinAckSchema,
   BoardLeaveAckSchema,
   BoardPatchAckSchema,
+  BoardSyncConnectErrorSchema,
 } from "@packages/contracts";
 import { Socket } from "socket.io";
 import { io } from "socket.io-client";
@@ -18,6 +20,7 @@ import { configureApp } from "../dist/configure-app.js";
 import { BoardSyncGateway } from "../dist/modules/boards/board-sync.gateway.js";
 import { BoardSyncService, MAX_BOARDS } from "../dist/modules/boards/board-sync.service.js";
 import { PrismaService } from "../dist/prisma/prisma.service.js";
+import { EMAIL, OTHER_SECRET, TEST_SECRET, USER_ID } from "./auth-app.mjs";
 
 const file = {
   id: "image-file",
@@ -50,9 +53,14 @@ const updatedElement = { ...element, x: 100 };
 
 const timeout = 5_000;
 const emptySnapshot = { elements: [], files: {} };
-const testAuthConfig = readAuthConfig({
-  JWT_ACCESS_SECRET: "test-access-secret-at-least-32-characters",
-});
+const testAuthConfig = readAuthConfig({ JWT_ACCESS_SECRET: TEST_SECRET });
+const user = {
+  id: USER_ID,
+  email: EMAIL,
+  name: "Аня",
+  avatarUrl: null,
+  createdAt: new Date("2026-12-02T10:00:00.000Z"),
+};
 
 async function listen(port = 0, http = readHttpConfig({ NODE_ENV: "test" })) {
   const module = await Test.createTestingModule({ imports: [AppModule] })
@@ -61,7 +69,10 @@ async function listen(port = 0, http = readHttpConfig({ NODE_ENV: "test" })) {
     .overrideProvider(httpConfig.KEY)
     .useValue(http)
     .overrideProvider(PrismaService)
-    .useValue({ $queryRaw: async () => [{ "?column?": 1 }] })
+    .useValue({
+      $queryRaw: async () => [{ "?column?": 1 }],
+      user: { findUnique: async ({ where }) => (where.id === USER_ID ? user : null) },
+    })
     .compile();
   const app = module.createNestApplication({ logger: false });
   configureApp(app);
@@ -72,6 +83,9 @@ async function listen(port = 0, http = readHttpConfig({ NODE_ENV: "test" })) {
 async function startRoom(t, http) {
   let app = await listen(0, http);
   const url = await app.getUrl();
+  const jwt = app.get(JwtService);
+  const prisma = app.get(PrismaService);
+  const accessToken = jwt.sign({ sub: USER_ID });
   const { port } = new URL(url);
   const sockets = [];
   t.after(async () => {
@@ -79,16 +93,22 @@ async function startRoom(t, http) {
     await app?.close();
   });
 
-  async function connect(boardId = "default", extraHeaders) {
+  function openSocket(options) {
     const socket = io(url, {
       autoConnect: false,
       forceNew: true,
       path: "/board-sync",
       transports: ["websocket"],
       reconnectionDelay: 50,
-      extraHeaders,
+      auth: { accessToken },
+      ...options,
     });
     sockets.push(socket);
+    return socket;
+  }
+
+  async function connect(boardId = "default", extraHeaders) {
+    const socket = openSocket({ extraHeaders });
     const connected = once(socket, "connect", { signal: AbortSignal.timeout(timeout) });
     const patches = on(socket, "patch", { signal: AbortSignal.timeout(timeout) });
     socket.connect();
@@ -136,7 +156,16 @@ async function startRoom(t, http) {
     app = await listen(Number(port), http);
   }
 
-  return { connect, restart, url, service: app.get(BoardSyncService) };
+  return {
+    accessToken,
+    connect,
+    jwt,
+    openSocket,
+    prisma,
+    restart,
+    url,
+    service: app.get(BoardSyncService),
+  };
 }
 
 test("the API serves HTTP and accepts board patches on the same port", async (t) => {
@@ -159,24 +188,73 @@ test("the API serves HTTP and accepts board patches on the same port", async (t)
   assert.deepEqual(await sender.receive(), moved);
 });
 
-test("global HTTP auth guards protect REST while Socket.IO keeps its existing protocol", async (t) => {
-  const { connect, url } = await startRoom(t);
+test("REST and Socket.IO accept the same access token", async (t) => {
+  const connected = t.mock.method(BoardSyncGateway.prototype, "handleConnection");
+  const { accessToken, connect, jwt, url } = await startRoom(t);
   const me = await fetch(new URL("/api/v1/auth/me", url));
   assert.equal(me.status, 401);
 
-  const otherOrigin = await fetch(new URL("/api/v1/auth/logout", url), {
-    method: "POST",
-    headers: { Origin: "https://untrusted.example" },
+  const authenticated = await fetch(new URL("/api/v1/auth/me", url), {
+    headers: { Authorization: `Bearer ${accessToken}` },
   });
-  assert.equal(otherOrigin.status, 403);
+  assert.equal(authenticated.status, 200);
+  assert.equal((await authenticated.json()).id, USER_ID);
 
-  const client = await connect("without-jwt");
-  assert.deepEqual(client.snapshot, emptySnapshot);
-  assert.deepEqual(await client.patch(element, null, {}), {
-    ok: true,
-    data: { elements: [{ element, revision: 1 }], files: {} },
+  const expiredToken = jwt.sign({ sub: USER_ID }, { expiresIn: -1 });
+  const expired = await fetch(new URL("/api/v1/auth/me", url), {
+    headers: { Authorization: `Bearer ${expiredToken}` },
   });
-  assert.deepEqual(await client.leave("without-jwt"), { ok: true });
+  assert.equal(expired.status, 401);
+
+  await connect(null);
+  assert.equal(connected.mock.callCount(), 1);
+  assert.deepEqual(connected.mock.calls[0].arguments[0].data, {
+    userId: USER_ID,
+    expiresAt: jwt.decode(accessToken).exp * 1000,
+  });
+});
+
+async function expectConnectionError(socket, code) {
+  const error = once(socket, "connect_error", { signal: AbortSignal.timeout(timeout) });
+  socket.connect();
+  const [result] = await error;
+  assert.equal(result.message, code);
+  assert.deepEqual(result.data, BoardSyncConnectErrorSchema.parse({ code }));
+  assert.equal(socket.connected, false);
+}
+
+test("Socket.IO rejects invalid credentials before the gateway handles a connection", async (t) => {
+  const connected = t.mock.method(BoardSyncGateway.prototype, "handleConnection");
+  const { jwt, openSocket } = await startRoom(t);
+  const signerWithoutExpiry = new JwtService({ secret: TEST_SECRET });
+  const cases = [
+    ["missing token", {}, "unauthorized"],
+    ["non-string token", { accessToken: 42 }, "unauthorized"],
+    ["malformed token", { accessToken: "not-a-token" }, "unauthorized"],
+    [
+      "other signature",
+      { accessToken: jwt.sign({ sub: USER_ID }, { secret: OTHER_SECRET }) },
+      "unauthorized",
+    ],
+    ["expired token", { accessToken: jwt.sign({ sub: USER_ID }, { expiresIn: -1 }) }, "expired"],
+    ["missing subject", { accessToken: jwt.sign({}) }, "unauthorized"],
+    ["missing expiry", { accessToken: signerWithoutExpiry.sign({ sub: USER_ID }) }, "unauthorized"],
+    ["missing user", { accessToken: jwt.sign({ sub: "missing-user" }) }, "unauthorized"],
+  ];
+  for (const [description, auth, code] of cases) {
+    await t.test(description, async () => {
+      await expectConnectionError(openSocket({ auth, reconnection: false }), code);
+    });
+  }
+  assert.equal(connected.mock.callCount(), 0);
+});
+
+test("Socket.IO rejects a user lookup failure without exposing the database error", async (t) => {
+  const { openSocket, prisma } = await startRoom(t);
+  t.mock.method(prisma.user, "findUnique", async () => {
+    throw new Error("private database details");
+  });
+  await expectConnectionError(openSocket({ reconnection: false }), "internal");
 });
 
 test("BoardSyncGateway accepts a linked move atomically and rejects the competing stale move", async (t) => {
@@ -453,7 +531,7 @@ for (const [name, invalidFile] of [
 test("production WebSocket Upgrade uses configured public origins and keeps Origin-less Node clients", async (t) => {
   const origin = "https://boards.example";
   const http = readHttpConfig({ NODE_ENV: "production", ALLOWED_ORIGINS: origin });
-  const { connect, url } = await startRoom(t, http);
+  const { connect, openSocket } = await startRoom(t, http);
   assert.deepEqual((await connect("allowed", { Origin: origin })).snapshot, emptySnapshot);
   assert.deepEqual((await connect("node")).snapshot, emptySnapshot);
 
@@ -462,14 +540,7 @@ test("production WebSocket Upgrade uses configured public origins and keeps Orig
     { Origin: "null" },
     { "Sec-Fetch-Site": "cross-site" },
   ]) {
-    const socket = io(url, {
-      forceNew: true,
-      autoConnect: false,
-      reconnection: false,
-      path: "/board-sync",
-      transports: ["websocket"],
-      extraHeaders,
-    });
+    const socket = openSocket({ reconnection: false, extraHeaders });
     try {
       const outcome = new Promise((resolve) => {
         socket.once("connect_error", resolve);
@@ -591,7 +662,7 @@ test("repeated joins are throttled per socket", async (t) => {
 });
 
 test("a slow Engine.IO connection is closed when its outgoing queue grows", async (t) => {
-  const gateway = new BoardSyncGateway(new BoardSyncService());
+  const gateway = new BoardSyncGateway(new BoardSyncService(), null);
   const connection = new EventEmitter();
   connection.close = t.mock.fn();
   gateway.handleConnection({ conn: connection });
@@ -613,7 +684,10 @@ test("a slow Engine.IO connection is closed when its outgoing queue grows", asyn
 });
 
 test("production REST and browser Upgrade reject localhost when no origins are configured", async (t) => {
-  const { url, connect } = await startRoom(t, readHttpConfig({ NODE_ENV: "production" }));
+  const { url, connect, openSocket } = await startRoom(
+    t,
+    readHttpConfig({ NODE_ENV: "production" }),
+  );
   const origin = "http://localhost:3000";
   const logout = await fetch(new URL("/api/v1/auth/logout", url), {
     method: "POST",
@@ -622,15 +696,10 @@ test("production REST and browser Upgrade reject localhost when no origins are c
   assert.equal(logout.status, 403);
   assert.equal(logout.headers.get("access-control-allow-origin"), null);
 
-  const socket = io(url, {
-    autoConnect: false,
+  const socket = openSocket({
     reconnection: false,
-    forceNew: true,
-    path: "/board-sync",
-    transports: ["websocket"],
     extraHeaders: { Origin: origin },
   });
-  t.after(() => socket.disconnect());
   const result = Promise.race([
     once(socket, "connect_error", { signal: AbortSignal.timeout(timeout) }).then(() => "rejected"),
     once(socket, "connect", { signal: AbortSignal.timeout(timeout) }).then(() => "accepted"),

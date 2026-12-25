@@ -5,6 +5,30 @@ import { io } from "socket.io-client";
 
 const timeout = 5_000;
 
+async function signIn(webUrl) {
+  const email = `smoke-${randomUUID()}@example.test`;
+  const password = randomUUID();
+  const registered = await fetch(new URL("/api/v1/auth/register", webUrl), {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ email, password, name: "Smoke test" }),
+    signal: AbortSignal.timeout(timeout),
+  });
+  assert.equal(registered.status, 201);
+  await registered.body?.cancel();
+
+  const session = await fetch(new URL("/api/v1/auth/login", webUrl), {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ email, password }),
+    signal: AbortSignal.timeout(timeout),
+  });
+  assert.equal(session.status, 200);
+  const { accessToken } = await session.json();
+  assert.ok(typeof accessToken === "string" && accessToken.length > 0);
+  return accessToken;
+}
+
 export async function verifyBoardSync(webUrl) {
   const boardId = `smoke-${randomUUID()}`;
   const socketOptions = {
@@ -15,6 +39,7 @@ export async function verifyBoardSync(webUrl) {
     forceNew: true,
     reconnection: false,
     timeout,
+    auth: { accessToken: await signIn(webUrl) },
   };
   const sender = io(webUrl, socketOptions);
   const peer = io(webUrl, { ...socketOptions, extraHeaders: { Origin: new URL(webUrl).origin } });

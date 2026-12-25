@@ -16,6 +16,8 @@ import {
   BoardPatchSchema,
   BoardRevisionSchema,
   BoardSnapshotSchema,
+  BoardSyncAuthSchema,
+  BoardSyncConnectErrorSchema,
   BoardVersionedElementSchema,
 } from "@packages/contracts";
 
@@ -43,6 +45,21 @@ const entry = { element, revision: 1 };
 const change = { element, baseRevision: null };
 const snapshot = { elements: [entry], files: { [file.id]: file } };
 const patch = { changes: [change], files: { [file.id]: file } };
+
+test("board sync authentication requires a non-empty access token string", () => {
+  const auth = { accessToken: "signed-token" };
+  assert.deepEqual(BoardSyncAuthSchema.parse(auth), auth);
+  for (const invalid of [{}, { accessToken: "" }, { accessToken: 42 }]) {
+    assert.equal(BoardSyncAuthSchema.safeParse(invalid).success, false);
+  }
+});
+
+test("board sync connection errors carry a public code", () => {
+  for (const code of ["unauthorized", "expired", "internal"]) {
+    assert.deepEqual(BoardSyncConnectErrorSchema.parse({ code }), { code });
+  }
+  assert.equal(BoardSyncConnectErrorSchema.safeParse({ code: "invalid signature" }).success, false);
+});
 
 test("board IDs accept allowed characters and lengths from 1 through 64", () => {
   for (const id of ["a", boardId, "a".repeat(64)]) {
