@@ -58,6 +58,9 @@ test("boards HTTP boundary", async (t) => {
       assert.equal(response.status, 400);
       assert.equal(response.body.errors[0].path[0], "id");
     }
+    for (const query of ["limit=0", "limit=51", "scope=mine", "unknown=1"]) {
+      assert.equal((await request("GET", `${path}?${query}`, { userId })).status, 400);
+    }
     for (const [method, url] of [
       ["POST", path],
       ["PATCH", item],
@@ -89,7 +92,7 @@ test("boards HTTP boundary", async (t) => {
       deletedById: null,
       invites: [],
     };
-    t.mock.method(boards, "list", async () => [internal]);
+    t.mock.method(boards, "list", async () => ({ items: [internal], nextCursor: null }));
     for (const name of ["create", "getById", "rename"]) {
       t.mock.method(boards, name, async () => internal);
     }
@@ -98,12 +101,15 @@ test("boards HTTP boundary", async (t) => {
       const body = method === "GET" ? undefined : { title: card.title };
       const response = await request(method, url, { userId, body });
       assert.equal(response.status, method === "POST" ? 201 : 200);
-      assert.deepEqual(response.body, method === "GET" && url === path ? [card] : card);
+      assert.deepEqual(
+        response.body,
+        method === "GET" && url === path ? { items: [card], nextCursor: null } : card,
+      );
     }
   });
 
   await t.test(
-    "OpenAPI describes bearer auth, UUIDs, request bodies, card arrays and empty 204",
+    "OpenAPI describes bearer auth, UUIDs, request bodies, board pages and empty 204",
     async () => {
       const { status, body } = await request("GET", "/docs-json");
       assert.equal(status, 200);
@@ -111,7 +117,9 @@ test("boards HTTP boundary", async (t) => {
       const one = body.paths[`${path}/{id}`];
       const reference = { $ref: "#/components/schemas/BoardCardDto" };
       const schema = (response) => response.content["application/json"].schema;
-      assert.deepEqual(schema(collection.get.responses[200]), { type: "array", items: reference });
+      assert.deepEqual(schema(collection.get.responses[200]), {
+        $ref: "#/components/schemas/BoardListResponseDto",
+      });
       assert.deepEqual(schema(collection.post.responses[201]), reference);
       assert.deepEqual(schema(one.get.responses[200]), reference);
       assert.deepEqual(schema(one.patch.responses[200]), reference);
@@ -123,6 +131,8 @@ test("boards HTTP boundary", async (t) => {
       assert.deepEqual(schema(one.patch.requestBody), {
         $ref: "#/components/schemas/RenameBoardRequestDto",
       });
+      assert.ok(collection.get.parameters.some((parameter) => parameter.name === "limit"));
+      assert.ok(collection.get.responses[400]);
       for (const operation of Object.values(one)) {
         assert.equal(operation.parameters.length, 1);
         const [id] = operation.parameters;

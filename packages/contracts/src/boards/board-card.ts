@@ -10,8 +10,5 @@ export const BoardCardSchema = z.object({
   role: BoardAccessRoleSchema,
 });
 
-export const BoardListResponseSchema = z.array(BoardCardSchema);
-
 export type BoardAccessRole = z.infer<typeof BoardAccessRoleSchema>;
 export type BoardCard = z.infer<typeof BoardCardSchema>;
-export type BoardListResponse = z.infer<typeof BoardListResponseSchema>;

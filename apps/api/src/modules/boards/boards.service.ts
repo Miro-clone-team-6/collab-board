@@ -2,11 +2,13 @@ import { Injectable } from "@nestjs/common";
 import type {
   BoardAccessRole,
   BoardCard,
+  BoardListQuery,
   BoardListResponse,
   CreateBoardRequest,
   RenameBoardRequest,
 } from "@packages/contracts";
 import { BoardAccessService } from "./board-access.service.js";
+import { decodeBoardListCursor, encodeBoardListCursor } from "./board-list-cursor.js";
 import { BoardsRepository } from "./boards.repository.js";
 import { BoardNotFoundError } from "./errors/board-not-found.error.js";
 
@@ -17,6 +19,15 @@ function toCard(
   return { id: board.id, title: board.title, updatedAt: board.updatedAt.toISOString(), role };
 }
 
+function cursorValue(
+  board: { title: string; updatedAt: Date; createdAt: Date },
+  query: BoardListQuery,
+): string {
+  if (query.sort === "title") return board.title;
+  if (query.sort === "createdAt") return board.createdAt.toISOString();
+  return board.updatedAt.toISOString();
+}
+
 @Injectable()
 export class BoardsService {
   constructor(
@@ -24,9 +35,19 @@ export class BoardsService {
     private readonly access: BoardAccessService,
   ) {}
 
-  async list(userId: string): Promise<BoardListResponse> {
-    const boards = await this.boards.list(userId);
-    return boards.map((board) => toCard(board, this.access.requireAccess(board, userId, "read")));
+  async list(userId: string, query: BoardListQuery): Promise<BoardListResponse> {
+    const cursor =
+      query.cursor === undefined ? undefined : decodeBoardListCursor(query, query.cursor);
+    const boards = await this.boards.list(userId, query, cursor);
+    const page = boards.slice(0, query.limit);
+    const last = page.at(-1);
+    return {
+      items: page.map((board) => toCard(board, this.access.requireAccess(board, userId, "read"))),
+      nextCursor:
+        boards.length > query.limit && last !== undefined
+          ? encodeBoardListCursor(query, { id: last.id, value: cursorValue(last, query) })
+          : null,
+    };
   }
 
   async create(userId: string, input: CreateBoardRequest): Promise<BoardCard> {
