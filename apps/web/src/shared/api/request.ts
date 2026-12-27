@@ -1,4 +1,4 @@
-import { getAccessToken } from "./access-token";
+import { getAccessSession } from "./access-token";
 import { ApiError, apiErrorFromNetwork, apiErrorFromStatus } from "./api-error";
 import { httpErrorText } from "./api-error-text";
 import { refreshSession } from "./refresh-session";
@@ -20,7 +20,7 @@ export type RequestOptions<T> = {
  * 401 не запускает refresh.
  */
 export async function publicRequest<T>(path: string, options: RequestOptions<T>): Promise<T> {
-  return send(path, options, toInit(options, false));
+  return send(path, options, toInit(options, null));
 }
 
 /**
@@ -29,11 +29,15 @@ export async function publicRequest<T>(path: string, options: RequestOptions<T>)
  */
 export async function authRequest<T>(path: string, options: RequestOptions<T>): Promise<T> {
   try {
-    let response = await fetch(path, toInit(options, true));
+    const attempt = getAccessSession();
+    let response = await fetch(path, toInit(options, attempt.accessToken));
 
     if (response.status === 401) {
-      const refreshed = await refreshSession();
-      if (refreshed) response = await fetch(path, toInit(options, true));
+      const refreshed = await refreshSession(attempt);
+      const current = getAccessSession();
+      if (refreshed && current.generation === attempt.generation && !current.loggingOut) {
+        response = await fetch(path, toInit(options, current.accessToken));
+      }
     }
 
     return await readSuccess(response, options.schema);
@@ -65,12 +69,9 @@ async function readSuccess<T>(response: Response, schema: ResponseSchema<T>): Pr
   return parsed.data;
 }
 
-function toInit(options: RequestOptions<unknown>, withToken: boolean): RequestInit {
+function toInit(options: RequestOptions<unknown>, token: string | null): RequestInit {
   const headers = new Headers(options.headers);
-  if (withToken) {
-    const token = getAccessToken();
-    if (token) headers.set("Authorization", `Bearer ${token}`);
-  }
+  if (token) headers.set("Authorization", `Bearer ${token}`);
 
   const init: RequestInit = {
     method: options.method ?? "GET",

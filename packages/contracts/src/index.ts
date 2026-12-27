@@ -35,7 +35,11 @@ export {
   BoardPatchConflictSchema,
   type BoardPatchRejection,
   BoardPatchRejectionSchema,
+  type BoardSyncAuth,
+  BoardSyncAuthSchema,
   type BoardSyncClientEvents,
+  type BoardSyncConnectError,
+  BoardSyncConnectErrorSchema,
   type BoardSyncServerEvents,
 } from "./board-sync/protocol";
 export {

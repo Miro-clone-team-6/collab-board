@@ -8,6 +8,7 @@ import type {
   RenameBoardRequest,
 } from "@packages/contracts";
 import { BoardAccessService } from "./board-access.service.js";
+import { BoardAccessChanges } from "./board-access-changes.js";
 import { decodeBoardListCursor, encodeBoardListCursor } from "./board-list-cursor.js";
 import { BoardsRepository } from "./boards.repository.js";
 import { BoardNotFoundError } from "./errors/board-not-found.error.js";
@@ -33,6 +34,7 @@ export class BoardsService {
   constructor(
     private readonly boards: BoardsRepository,
     private readonly access: BoardAccessService,
+    private readonly accessChanges: BoardAccessChanges,
   ) {}
 
   async list(userId: string, query: BoardListQuery): Promise<BoardListResponse> {
@@ -70,9 +72,24 @@ export class BoardsService {
   }
 
   async remove(userId: string, boardId: string): Promise<void> {
-    await this.boards.update(boardId, userId, (current) => ({
-      role: this.access.requireAccess(current, userId, "delete"),
-      data: { deletedAt: new Date(), deletedById: userId },
-    }));
+    let finishChange: ((invalidate: boolean) => void) | undefined;
+    let invalidate = false;
+    try {
+      await this.boards.update(
+        boardId,
+        userId,
+        (current) => {
+          const role = this.access.requireAccess(current, userId, "delete");
+          finishChange = this.accessChanges.beginChange(boardId);
+          return { role, data: { deletedAt: new Date(), deletedById: userId } };
+        },
+        () => {
+          invalidate = true;
+        },
+      );
+      invalidate = true;
+    } finally {
+      finishChange?.(invalidate);
+    }
   }
 }
