@@ -1,0 +1,43 @@
+name: collab-board-caddy
+
+services:
+  caddy:
+    image: caddy:2.10.2-alpine
+    restart: unless-stopped
+    # Наружу публикуются только TCP-порты 80 и 443.
+    # UDP 443 не открыт, поэтому HTTP/3 отключён в Caddyfile (protocols h1 h2).
+    ports:
+      - "80:80/tcp"
+      - "443:443/tcp"
+    # Все переменные обязательны: без них compose config и запуск упадут сразу.
+    environment:
+      DEVELOP_DOMAIN: ${DEVELOP_DOMAIN:?Set DEVELOP_DOMAIN in .env}
+      STAGING_DOMAIN: ${STAGING_DOMAIN:?Set STAGING_DOMAIN in .env}
+      ACME_EMAIL: ${ACME_EMAIL:?Set ACME_EMAIL in .env}
+    volumes:
+      # Монтируем каталог, а не один файл, чтобы caddy reload не ломался
+      # при замене Caddyfile со сменой inode.
+      - ./conf:/etc/caddy:ro
+      # В caddy_data лежат TLS-сертификаты — сохраняются при пересоздании контейнера.
+      - caddy_data:/data
+      # В caddy_config Caddy хранит последнее применённое состояние.
+      - caddy_config:/config
+    # Каждое окружение подключено к своей сети, чтобы web/api не видели друг друга
+    # и не публиковали порты наружу.
+    networks:
+      - develop-edge
+      - staging-edge
+
+volumes:
+  caddy_data:
+  caddy_config:
+
+# Внешние сети создаются заранее на VPS (driver=bridge, internal=false)
+# и сохраняются при удалении или перезапуске окружений.
+networks:
+  develop-edge:
+    external: true
+    name: develop-edge
+  staging-edge:
+    external: true
+    name: staging-edge
