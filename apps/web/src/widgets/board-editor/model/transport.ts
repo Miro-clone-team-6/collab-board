@@ -206,7 +206,12 @@ export function createTransport(options: TransportOptions) {
 
     if (parsed.data.code === "internal") {
       reconnect();
-    } else if (parsed.data.code === "expired" && attemptedSession && !refreshedBeforeJoin) {
+    } else if (
+      parsed.data.code === "expired" &&
+      attemptedSession &&
+      (!refreshedBeforeJoin ||
+        (attemptedSession.expiresAt !== null && Date.now() >= attemptedSession.expiresAt))
+    ) {
       expiredAttempt = attemptedSession;
       void recoverSession(expiredAttempt);
     } else {

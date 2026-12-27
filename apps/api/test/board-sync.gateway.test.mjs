@@ -607,6 +607,45 @@ test("a member revoke disconnects every tab only on that board and rejects a sta
   assert.deepEqual(await viewer.receive(), result.data);
 });
 
+test("a failed socket disconnect releases the access block and removes stale board access", async (t) => {
+  const { accessChanges, boards, connect, jwt } = await startRoom(t);
+  const auth = { accessToken: jwt.sign({ sub: editorId }) };
+  const first = await connect(defaultBoardId, { auth });
+  const second = await connect(defaultBoardId, { auth });
+  const owner = await connect();
+  const disconnectError = new Error("disconnect failed");
+  const disconnect = Socket.prototype.disconnect;
+  const failedId = first.socket.id;
+  const disconnectMock = t.mock.method(Socket.prototype, "disconnect", function (close) {
+    if (this.id === failedId) throw disconnectError;
+    return disconnect.call(this, close);
+  });
+  const secondDisconnected = once(second.socket, "disconnect", {
+    signal: AbortSignal.timeout(timeout),
+  });
+
+  const finishChange = accessChanges.beginChange(defaultBoardId, editorId);
+  const board = boards.get(defaultBoardId);
+  board.members = board.members.filter(({ userId }) => userId !== editorId);
+  try {
+    assert.throws(() => finishChange(true), disconnectError);
+  } finally {
+    disconnectMock.mock.restore();
+  }
+  await secondDisconnected;
+
+  assert.equal(accessChanges.isChanging(defaultBoardId), false);
+  assert.equal(first.socket.connected, true);
+  const received = t.mock.fn();
+  first.socket.on("patch", received);
+  const result = await owner.patch(element, null, {});
+  assert.equal(result.ok, true);
+  assert.deepEqual(await first.patch(updatedElement, 1, {}), { ok: false, reason: "not-joined" });
+  assert.deepEqual(await first.join(defaultBoardId), { ok: false, reason: "not-found" });
+  assert.equal(received.mock.callCount(), 0);
+  assert.deepEqual((await connect()).snapshot, result.data);
+});
+
 test("BoardSyncGateway accepts a linked move atomically and rejects the competing stale move", async (t) => {
   const { connect } = await startRoom(t);
   const sender = await connect();

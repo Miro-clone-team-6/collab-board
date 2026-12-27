@@ -39,6 +39,7 @@ function isCurrent(session: AccessSession, generation: number): boolean {
 
 async function exchange(generation: number): Promise<boolean> {
   try {
+    const startedAt = Date.now();
     const response = await fetch("/api/v1/auth/refresh", {
       method: "POST",
       credentials: "include",
@@ -52,9 +53,17 @@ async function exchange(generation: number): Promise<boolean> {
     }
     if (!response.ok) throw apiErrorFromStatus(response.status, undefined);
 
-    const session = SessionResponseSchema.parse(await response.json());
+    const body: unknown = await response.json().catch((error: unknown) => {
+      if (error instanceof SyntaxError) return undefined;
+      throw error;
+    });
     if (!isCurrent(getAccessSession(), generation)) return false;
-    setRefreshedAccessToken(session.accessToken);
+    const session = SessionResponseSchema.safeParse(body);
+    if (!session.success) throw apiErrorFromStatus(response.status, undefined);
+
+    // JWT считает срок от целой секунды выпуска. Начало запроса даёт раннюю границу.
+    const expiresAt = Math.floor(startedAt / 1_000) * 1_000 + session.data.expiresIn * 1_000;
+    setRefreshedAccessToken(session.data.accessToken, expiresAt);
     return true;
   } catch (error) {
     if (!isCurrent(getAccessSession(), generation)) return false;

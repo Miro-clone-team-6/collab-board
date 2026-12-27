@@ -38,10 +38,12 @@ export class BoardAccessChanges {
     state.changes++;
 
     return (invalidate) => {
-      // Возобновляем операции только после синхронного удаления сокетов из комнаты.
-      if (invalidate) this.invalidateSockets?.(boardId, userId);
-      state.changes--;
-      this.releaseState(boardId, state);
+      try {
+        if (invalidate) this.invalidateSockets?.(boardId, userId);
+      } finally {
+        state.changes--;
+        this.releaseState(boardId, state);
+      }
     };
   }
 

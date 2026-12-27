@@ -77,6 +77,22 @@ for (const status of [429, 503]) {
   });
 }
 
+test("invalid HTTP 200 refresh replies preserve the session and report a response error", async (t) => {
+  setAccessToken("stale");
+  const responses = [Response.json({ accessToken: "fresh" }), new Response("{")];
+  t.mock.method(globalThis, "fetch", async () => responses.shift());
+
+  for (let attempt = 0; attempt < 2; attempt++) {
+    await assert.rejects(refreshSession(), {
+      name: "ApiError",
+      status: 200,
+      code: null,
+      issues: [],
+    });
+    assert.equal(getAccessToken(), "stale");
+  }
+});
+
 test("a delayed HTTP 401 uses the token already refreshed by another caller", async (t) => {
   setAccessToken("stale");
   const initial = Promise.withResolvers();

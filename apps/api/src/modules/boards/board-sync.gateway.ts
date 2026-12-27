@@ -86,16 +86,30 @@ export class BoardSyncGateway
   afterInit(server: BoardSyncServer): void {
     this.accessChanges.onInvalidate((boardId, userId) => {
       const room = roomName(boardId);
-      if (userId === undefined) {
-        server.in(room).disconnectSockets(true);
-        return;
-      }
-
       const { adapter, sockets } = server.sockets;
+      const affected: BoardSocket[] = [];
       for (const id of adapter.rooms.get(room) ?? []) {
         const socket = sockets.get(id);
-        if (socket?.data.userId === userId) socket.disconnect(true);
+        if (socket && (userId === undefined || socket.data.userId === userId)) {
+          affected.push(socket);
+          // Отзываем право на запись до первой попытки отключить сокет.
+          this.releaseMembership(socket, boardId);
+        }
       }
+
+      let failure: { error: unknown } | undefined;
+      for (const socket of affected) {
+        try {
+          try {
+            socket.leave(room);
+          } finally {
+            socket.disconnect(true);
+          }
+        } catch (error) {
+          failure ??= { error };
+        }
+      }
+      if (failure) throw failure.error;
     });
 
     server.use(async (client, next) => {

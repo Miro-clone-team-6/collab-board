@@ -137,8 +137,8 @@ function setup(t) {
     return socket;
   }
 
-  function rejectHandshake(code) {
-    const { socket } = handshake();
+  function rejectHandshake(code, accessToken) {
+    const { socket } = handshake(accessToken);
     socket.receive(`44${JSON.stringify({ message: code, data: { code } })}`);
   }
 
@@ -197,6 +197,53 @@ test("an expired reconnect shares HTTP refresh and joins again with the new toke
   assert.equal(sockets.length, 3);
   await open({ accessToken: "renewed-token", role: "viewer" });
   assert.deepEqual(messages, [snapshotMessage, { ...snapshotMessage, role: "viewer" }]);
+});
+
+test("reconnect can refresh again if the renewed token expired during a network outage", async (t) => {
+  const { sockets, messages, onJoinRejected, advance, rejectHandshake, open } = setup(t);
+  let now = Date.parse("2026-12-27T00:00:00Z");
+  t.mock.method(Date, "now", () => now);
+  const expiresIn = 900;
+  const tokens = ["renewed-token", "recovered-token"];
+  const fetch = t.mock.method(globalThis, "fetch", async () =>
+    Response.json({ accessToken: tokens.shift(), expiresIn }),
+  );
+
+  rejectHandshake("expired");
+  await setImmediate();
+  assert.equal(fetch.mock.callCount(), 1);
+  assert.equal(sockets.length, 2);
+
+  const renewed = await open({ withSnapshot: false, accessToken: "renewed-token" });
+  renewed.drop();
+  await advance(reconnectDelay);
+  assert.equal(sockets.length, 3);
+  sockets.at(-1).onerror(new Error("network unavailable"));
+  now += expiresIn * 1_000 + 1;
+  await advance(responseTimeout);
+  assert.equal(sockets.length, 4);
+  rejectHandshake("expired", "renewed-token");
+  await setImmediate();
+
+  assert.equal(fetch.mock.callCount(), 2);
+  await open({ accessToken: "recovered-token" });
+  assert.deepEqual(messages, [snapshotMessage]);
+  assert.equal(onJoinRejected.mock.callCount(), 0);
+});
+
+test("an expired response for a freshly renewed token stops without another refresh", async (t) => {
+  const { sockets, onJoinRejected, rejectHandshake, advance } = setup(t);
+  const fetch = t.mock.method(globalThis, "fetch", async () =>
+    Response.json({ accessToken: "renewed-token", expiresIn: 900 }),
+  );
+  rejectHandshake("expired");
+  await setImmediate();
+  rejectHandshake("expired", "renewed-token");
+  await advance(responseTimeout * 3);
+
+  assert.equal(fetch.mock.callCount(), 1);
+  assert.equal(sockets.length, 2);
+  assert.deepEqual(onJoinRejected.mock.calls[0].arguments, ["unauthorized"]);
 });
 
 test("a forbidden patch stops the connection without reconnecting", async (t) => {
