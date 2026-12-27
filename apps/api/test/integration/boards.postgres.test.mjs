@@ -502,12 +502,18 @@ test("board operations on PostgreSQL", async (t) => {
       const older = new Date("2020-01-01T00:00:00.000Z");
       const newer = new Date("2024-06-01T00:00:00.000Z");
       const owned = await db.board.create({
-        data: { ownerId: editor, title: "Alpha plan", updatedAt: newer },
+        data: {
+          ownerId: editor,
+          title: "Alpha plan",
+          createdAt: new Date("2023-01-01T00:00:00.000Z"),
+          updatedAt: newer,
+        },
       });
       const shared = await db.board.create({
         data: {
           ownerId: owner,
           title: "Beta shared",
+          createdAt: new Date("2022-01-01T00:00:00.000Z"),
           updatedAt: older,
           members: { create: { userId: editor, role: "viewer" } },
         },
@@ -550,6 +556,22 @@ test("board operations on PostgreSQL", async (t) => {
       );
       const viewers = await boards.list(editor, BoardListQuerySchema.parse({ role: "viewer" }));
       assert.ok(viewers.items.every((card) => card.role === "viewer"));
+      const owners = await boards.list(editor, BoardListQuerySchema.parse({ role: "owner" }));
+      assert.deepEqual(
+        owners.items.map((card) => card.id),
+        [owned.id],
+      );
+      const editors = await boards.list(editor, BoardListQuerySchema.parse({ role: "editor" }));
+      assert.ok(editors.items.every((card) => card.role === "editor"));
+      assert.equal(
+        editors.items.some((card) => card.id === owned.id),
+        false,
+      );
+      const incompatible = await boards.list(
+        editor,
+        BoardListQuerySchema.parse({ scope: "owned", role: "editor" }),
+      );
+      assert.deepEqual(incompatible, { items: [], nextCursor: null });
       const byTitle = await boards.list(
         editor,
         BoardListQuerySchema.parse({ sort: "title", order: "asc" }),
@@ -558,10 +580,30 @@ test("board operations on PostgreSQL", async (t) => {
         byTitle.items.map((card) => card.title),
         ["Alpha plan", "Beta shared", "Initial"],
       );
+      const byCreated = await boards.list(
+        editor,
+        BoardListQuerySchema.parse({ sort: "createdAt", order: "asc" }),
+      );
+      assert.deepEqual(
+        byCreated.items.map((card) => card.title),
+        ["Beta shared", "Alpha plan", "Initial"],
+      );
+      const dated = await boards.list(
+        editor,
+        BoardListQuerySchema.parse({
+          updatedFrom: "2024-01-01T00:00:00.000Z",
+          updatedTo: "2024-12-31T23:59:59.999Z",
+        }),
+      );
+      assert.deepEqual(
+        dated.items.map((card) => card.id),
+        [owned.id],
+      );
       assert.deepEqual(await boards.list(stranger, listQuery), { items: [], nextCursor: null });
       await assert.rejects(
         boards.list(editor, BoardListQuerySchema.parse({ cursor: first.nextCursor, q: "other" })),
       );
+      await assert.rejects(boards.list(editor, BoardListQuerySchema.parse({ cursor: "%%%" })));
     });
   } finally {
     await db.$disconnect();

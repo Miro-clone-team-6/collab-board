@@ -58,7 +58,14 @@ test("boards HTTP boundary", async (t) => {
       assert.equal(response.status, 400);
       assert.equal(response.body.errors[0].path[0], "id");
     }
-    for (const query of ["limit=0", "limit=51", "scope=mine", "unknown=1"]) {
+    for (const query of [
+      "limit=0",
+      "limit=51",
+      "scope=mine",
+      "unknown=1",
+      "updatedFrom=2026-12-31T00:00:00.000Z&updatedTo=2026-12-01T00:00:00.000Z",
+      "cursor=not-a-cursor",
+    ]) {
       assert.equal((await request("GET", `${path}?${query}`, { userId })).status, 400);
     }
     for (const [method, url] of [
