@@ -75,7 +75,13 @@ export class BoardsRepository {
     return this.prisma.board.create({ data: { ownerId, title }, select: cardFields });
   }
 
-  async update(boardId: string, userId: string, prepare: (board: BoardAccessData) => BoardChange) {
+  async update(
+    boardId: string,
+    userId: string,
+    prepare: (board: BoardAccessData) => BoardChange,
+    onUnconfirmedCommit?: () => void,
+  ) {
+    let updateCompleted = false;
     try {
       return await this.prisma.$transaction(
         async (tx) => {
@@ -107,11 +113,15 @@ export class BoardsRepository {
             data,
             select: cardFields,
           });
+          updateCompleted = true;
           return { ...updated, role };
         },
         { isolationLevel: "ReadCommitted", maxWait: 2000, timeout: 8000 },
       );
     } catch (error) {
+      // Если UPDATE вернулся, а транзакция завершилась ошибкой, доступ нужно
+      // прочитать заново: клиент мог не получить подтверждение COMMIT.
+      if (updateCompleted) onUnconfirmedCommit?.();
       if (isWriteTimeout(error)) throw new BoardBusyError({ cause: error });
       throw error;
     }

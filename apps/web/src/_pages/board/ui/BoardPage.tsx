@@ -4,7 +4,7 @@ import Link from "next/link";
 import { BoardEditor } from "@/widgets/board-editor";
 
 export async function BoardPage({ searchParams }: PageProps<"/board">) {
-  const { boardId = "default" } = await searchParams;
+  const { boardId } = await searchParams;
   const parsedBoardId = BoardIdSchema.safeParse(boardId);
 
   if (parsedBoardId.success) {

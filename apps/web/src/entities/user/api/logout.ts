@@ -1,4 +1,4 @@
-import { clearAccessToken } from "@/shared/api/access-token";
+import { endSession } from "@/shared/api/refresh-session";
 import { publicRequest } from "@/shared/api/request";
 
 const noContent = {
@@ -8,7 +8,8 @@ const noContent = {
   },
 };
 
-export async function logout(): Promise<void> {
-  await publicRequest("/api/v1/auth/logout", { method: "POST", schema: noContent });
-  clearAccessToken();
+export function logout(): Promise<void> {
+  return endSession(() =>
+    publicRequest("/api/v1/auth/logout", { method: "POST", schema: noContent }),
+  );
 }
