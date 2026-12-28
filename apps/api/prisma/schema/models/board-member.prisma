@@ -11,5 +11,6 @@ model BoardMember {
 
   @@id([boardId, userId])
   @@index([userId])
+  @@index([userId, role])
   @@map("board_members")
 }

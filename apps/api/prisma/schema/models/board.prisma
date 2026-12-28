@@ -13,5 +13,8 @@ model Board {
   invites   BoardInvite[]
 
   @@index([ownerId, deletedAt])
+  @@index([deletedAt, updatedAt, id])
+  @@index([deletedAt, createdAt, id])
+  @@index([deletedAt, title, id])
   @@map("boards")
 }

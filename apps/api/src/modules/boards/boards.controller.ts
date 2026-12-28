@@ -8,6 +8,7 @@ import {
   Param,
   Patch,
   Post,
+  Query,
   UseInterceptors,
 } from "@nestjs/common";
 import {
@@ -29,6 +30,7 @@ import type { User } from "../../generated/prisma/client.js";
 import { CurrentUser } from "../auth/decorators/current-user.decorator.js";
 import { BoardsService } from "./boards.service.js";
 import { BoardCardDto } from "./dto/board-card.dto.js";
+import { BoardListQueryDto } from "./dto/board-list-query.dto.js";
 import { BoardListResponseDto } from "./dto/board-list-response.dto.js";
 import { BoardParamsDto } from "./dto/board-params.dto.js";
 import { CreateBoardRequestDto } from "./dto/create-board-request.dto.js";
@@ -50,11 +52,15 @@ export class BoardsController {
   constructor(private readonly boards: BoardsService) {}
 
   @Get()
-  @ApiOperation({ summary: "List accessible boards, most recently updated first" })
-  @ApiOkResponse({ description: "Owned and shared boards", type: [BoardCardDto] })
+  @ApiOperation({ summary: "List accessible boards with cursor pagination, search and filters" })
+  @ApiOkResponse({ description: "Page of owned and shared boards", type: BoardListResponseDto })
+  @ApiBadRequestResponse({ description: "Invalid query or cursor" })
   @ZodSerializerDto(BoardListResponseDto)
-  list(@CurrentUser() user: User): Promise<BoardCardDto[]> {
-    return this.boards.list(user.id);
+  list(
+    @CurrentUser() user: User,
+    @Query() query: BoardListQueryDto,
+  ): Promise<BoardListResponseDto> {
+    return this.boards.list(user.id, query);
   }
 
   @Post()
