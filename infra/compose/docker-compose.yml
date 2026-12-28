@@ -1,0 +1,109 @@
+name: ${COMPOSE_PROJECT_NAME:?Set COMPOSE_PROJECT_NAME in .env}
+
+x-database: &database
+  POSTGRES_USER: ${POSTGRES_USER:?Set POSTGRES_USER in .env}
+  POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+  POSTGRES_DB: ${POSTGRES_DB:?Set POSTGRES_DB in .env}
+
+services:
+  postgres:
+    image: postgres:16.8-alpine3.21
+    restart: unless-stopped
+    environment: *database
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    networks:
+      - internal
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
+
+  migrator:
+    image: ${MIGRATOR_IMAGE:?Set MIGRATOR_IMAGE in .env}
+    profiles:
+      - migrate
+    environment: &api-database
+      <<: *database
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: "5432"
+    networks:
+      - internal
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  api:
+    image: ${API_IMAGE:?Set API_IMAGE in .env}
+    restart: unless-stopped
+    environment:
+      <<: *api-database
+      NODE_ENV: production
+      PORT: "3001"
+      JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:?Set JWT_ACCESS_SECRET in .env}
+      ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:?Set ALLOWED_ORIGINS in .env}
+      TRUST_PROXY: ${TRUST_PROXY:-1}
+    networks:
+      internal:
+      edge:
+        aliases:
+          - ${API_EDGE_ALIAS:?Set API_EDGE_ALIAS in .env}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - >-
+          fetch('http://127.0.0.1:3001/api/v1/health').then(async (response) => {
+            const { status, database } = await response.json();
+            if (response.status !== 200 || status !== 'ok' || database !== 'connected') process.exit(1);
+          }).catch(() => process.exit(1));
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 15s
+
+  web:
+    image: ${WEB_IMAGE:?Set WEB_IMAGE in .env}
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      HOSTNAME: 0.0.0.0
+      PORT: "3000"
+    networks:
+      internal:
+      edge:
+        aliases:
+          - ${WEB_EDGE_ALIAS:?Set WEB_EDGE_ALIAS in .env}
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - >-
+          fetch('http://127.0.0.1:3000/').then((response) => {
+            if (response.status >= 500) process.exit(1);
+          }).catch(() => process.exit(1));
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 15s
+
+volumes:
+  postgres_data:
+
+networks:
+  internal:
+    driver: bridge
+    internal: true
+  edge:
+    external: true
+    name: ${EDGE_NETWORK:?Set EDGE_NETWORK in .env}
