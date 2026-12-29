@@ -7,6 +7,7 @@ import {
   INVALID_CREDENTIALS,
   INVALID_REFRESH_SESSION,
   INVITE_NOT_FOUND,
+  MEMBER_NOT_FOUND,
 } from "@packages/contracts";
 
 const CODE_TEXT: Record<ErrorCode, string> = {
@@ -17,6 +18,7 @@ const CODE_TEXT: Record<ErrorCode, string> = {
   [BOARD_FORBIDDEN]: "Недостаточно прав для выполнения действия.",
   [BOARD_BUSY]: "Не удалось выполнить операцию. Попробуйте позже.",
   [INVITE_NOT_FOUND]: "Приглашение недействительно.",
+  [MEMBER_NOT_FOUND]: "Участник не найден.",
 };
 
 const RATE_LIMIT_TEXT = "Слишком много попыток. Повторите через минуту.";

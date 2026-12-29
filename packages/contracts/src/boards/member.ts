@@ -1,0 +1,26 @@
+import { z } from "zod";
+import { BoardAccessRoleSchema } from "./board-card";
+
+// Только имя и аватар: email участников другим не показывается.
+export const BoardMemberSchema = z.object({
+  userId: z.uuid(),
+  name: z.string(),
+  avatarUrl: z.string().nullable(),
+  role: BoardAccessRoleSchema,
+});
+
+export const BoardMemberListResponseSchema = z.array(BoardMemberSchema);
+
+export const UpdateBoardMemberRequestSchema = z.strictObject({
+  role: z.enum(["editor", "viewer"]),
+});
+
+export const BoardMemberParamsSchema = z.strictObject({
+  id: z.uuid().toLowerCase(),
+  userId: z.uuid().toLowerCase(),
+});
+
+export type BoardMember = z.infer<typeof BoardMemberSchema>;
+export type BoardMemberListResponse = z.infer<typeof BoardMemberListResponseSchema>;
+export type UpdateBoardMemberRequest = z.infer<typeof UpdateBoardMemberRequestSchema>;
+export type BoardMemberParams = z.infer<typeof BoardMemberParamsSchema>;
