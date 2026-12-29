@@ -165,7 +165,7 @@ pnpm --filter api... build
 pnpm --filter api test:boards:postgres
 ```
 
-Тесты в `apps/api/test/integration/boards.postgres.test.mjs` запускают отдельный
+Тесты в `apps/api/test/integration/*.postgres.test.mjs` запускают отдельный
 контейнер PostgreSQL на случайном порту loopback, применяют миграции проекта
 и удаляют контейнер после прогона. Локальная база разработки не используется.
 Тесты конкурентных операций проверяют ожидание блокировок через `pg_blocking_pids`.
