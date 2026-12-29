@@ -3,7 +3,7 @@ import type { BoardAccessRole } from "@packages/contracts";
 import { BoardForbiddenError } from "./errors/board-forbidden.error.js";
 import { BoardNotFoundError } from "./errors/board-not-found.error.js";
 
-type BoardAction = "read" | "edit" | "rename" | "delete";
+type BoardAction = "read" | "edit" | "rename" | "delete" | "manageAccess";
 
 export interface BoardAccessData {
   ownerId: string;
@@ -16,6 +16,7 @@ const allowedRoles: Record<BoardAction, readonly BoardAccessRole[]> = {
   edit: ["owner", "editor"],
   rename: ["owner", "editor"],
   delete: ["owner"],
+  manageAccess: ["owner"],
 };
 
 @Injectable()
