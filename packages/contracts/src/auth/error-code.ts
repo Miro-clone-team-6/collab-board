@@ -6,6 +6,7 @@ export const INVALID_REFRESH_SESSION = "INVALID_REFRESH_SESSION";
 export const BOARD_NOT_FOUND = "BOARD_NOT_FOUND";
 export const BOARD_FORBIDDEN = "BOARD_FORBIDDEN";
 export const BOARD_BUSY = "BOARD_BUSY";
+export const INVITE_NOT_FOUND = "INVITE_NOT_FOUND";
 
 export const ErrorCodeSchema = z.enum([
   EMAIL_ALREADY_TAKEN,
@@ -14,6 +15,7 @@ export const ErrorCodeSchema = z.enum([
   BOARD_NOT_FOUND,
   BOARD_FORBIDDEN,
   BOARD_BUSY,
+  INVITE_NOT_FOUND,
 ]);
 
 export type ErrorCode = z.infer<typeof ErrorCodeSchema>;
