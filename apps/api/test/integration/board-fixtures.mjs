@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
+import { startBoardsApp } from "../boards-app.mjs";
 
 export async function fixture(db) {
   const [owner, editor, viewer, stranger] = await Promise.all(
@@ -78,3 +79,31 @@ export async function queueBehindLock(db, holderPid, first, second) {
   await waitForBlockedBy(db, () => [holderPid, first.waiter.pid], second.waiter);
   return [firstResult, secondResult];
 }
+
+// Отдельное приложение, у транзакций которого виден PID соединения.
+export async function trackedApp(t, db) {
+  const waiter = trackTransaction(db);
+  const prisma = new Proxy(db, {
+    get(target, property) {
+      if (property === "$transaction") {
+        return (argument, options) =>
+          typeof argument === "function"
+            ? waiter.client.$transaction(argument, options)
+            : target.$transaction(argument, options);
+      }
+      const value = target[property];
+      return typeof value === "function" ? value.bind(target) : value;
+    },
+  });
+  return { ...(await startBoardsApp(t, prisma)), waiter };
+}
+
+// Держит замок доски, пока выполняется callback.
+export const holdingBoardLock = (db, boardId, callback) =>
+  db.$transaction(
+    async (tx) => {
+      await tx.$queryRaw`SELECT id FROM boards WHERE id = ${boardId} FOR UPDATE`;
+      return callback(await backendPid(tx), tx);
+    },
+    { timeout: 10000 },
+  );

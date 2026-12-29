@@ -10,10 +10,13 @@ import { BoardsService } from "./boards.service.js";
 import { InvitesController } from "./invites.controller.js";
 import { InvitesRepository } from "./invites.repository.js";
 import { InvitesService } from "./invites.service.js";
+import { MembersController } from "./members.controller.js";
+import { MembersRepository } from "./members.repository.js";
+import { MembersService } from "./members.service.js";
 
 @Module({
   imports: [AuthModule],
-  controllers: [BoardsController, InvitesController],
+  controllers: [BoardsController, InvitesController, MembersController],
   providers: [
     BoardAccessChanges,
     BoardSyncGateway,
@@ -23,6 +26,8 @@ import { InvitesService } from "./invites.service.js";
     BoardsService,
     InvitesRepository,
     InvitesService,
+    MembersRepository,
+    MembersService,
   ],
 })
 export class BoardsModule {}
