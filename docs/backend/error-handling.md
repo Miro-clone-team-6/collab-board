@@ -33,9 +33,10 @@ export class UserNotFoundError extends ApplicationError {
 `new UserNotFoundError()`. Сообщение публично, техническая причина передаётся
 через `cause`. Таблица `applicationErrorStatuses` определяет HTTP-статусы
 ошибок модулей. Для досок `BOARD_NOT_FOUND` соответствует 404,
-`BOARD_FORBIDDEN` — 403, а `BOARD_BUSY` — 503.
+`BOARD_FORBIDDEN` — 403, а `BOARD_BUSY` — 503. `INVITE_NOT_FOUND` и
+`MEMBER_NOT_FOUND` соответствуют 404.
 
-`BoardsRepository` преобразует подтверждённые ошибки ожидания блокировок и
+`boardWriteTransaction` (`modules/boards/board-transaction.ts`) преобразует подтверждённые ошибки ожидания блокировок и
 таймаутов Prisma при изменении доски в `BOARD_BUSY`. Клиент получает
 `{"statusCode":503,"message":"Service Unavailable"}` и может повторить запрос
 позже. Остальные ошибки обрабатываются общим фильтром.
