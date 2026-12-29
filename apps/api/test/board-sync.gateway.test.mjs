@@ -71,6 +71,17 @@ const user = {
   createdAt: new Date("2026-12-02T10:00:00.000Z"),
 };
 
+function participantFor(socket, userId = USER_ID) {
+  return { connectionId: socket.id, userId, username: user.name };
+}
+
+async function receivePresence(socket, event) {
+  const [payload] = await once(socket, `board.presence.${event}`, {
+    signal: AbortSignal.timeout(timeout),
+  });
+  return payload;
+}
+
 async function listen(port, http, prisma) {
   const module = await Test.createTestingModule({ imports: [AppModule] })
     .overrideProvider(authConfig.KEY)
@@ -186,6 +197,7 @@ async function startRoom(t, http = readHttpConfig({ NODE_ENV: "test" })) {
       socket,
       snapshot: joined?.snapshot,
       role: joined?.role,
+      participants: joined?.participants,
       join,
       async leave(boardId) {
         const ack = await socket.timeout(timeout).emitWithAck("board.leave", { boardId });
@@ -222,6 +234,225 @@ async function startRoom(t, http = readHttpConfig({ NODE_ENV: "test" })) {
     service: app.get(BoardSyncService),
   };
 }
+
+test("join lists other connections and announces each tab of the same user only once", async (t) => {
+  const { connect } = await startRoom(t);
+  const first = await connect();
+  assert.deepEqual(first.participants, []);
+
+  const joined = receivePresence(first.socket, "joined");
+  const second = await connect();
+  assert.notEqual(first.socket.id, second.socket.id);
+  assert.deepEqual(second.participants, [participantFor(first.socket)]);
+  assert.deepEqual(await joined, {
+    boardId: defaultBoardId,
+    participant: participantFor(second.socket),
+  });
+
+  const announcements = t.mock.fn();
+  first.socket.on("board.presence.joined", announcements);
+  assert.deepEqual((await second.join(defaultBoardId)).participants, [
+    participantFor(first.socket),
+  ]);
+  assert.deepEqual((await first.join(defaultBoardId)).participants, [
+    participantFor(second.socket),
+  ]);
+  assert.equal(announcements.mock.callCount(), 0);
+});
+
+test("disconnect removes a tab and reconnect joins with a new connection and no old cursor", async (t) => {
+  const { connect } = await startRoom(t);
+  const peer = await connect();
+  const tab = await connect();
+  const originalId = tab.socket.id;
+  const cursor = receivePresence(peer.socket, "cursor");
+  tab.socket.emit("board.presence.cursor", { boardId: defaultBoardId, x: -10, y: 20 });
+  await cursor;
+
+  const left = receivePresence(peer.socket, "left");
+  const reconnected = once(tab.socket, "connect", { signal: AbortSignal.timeout(timeout) });
+  tab.socket.io.engine.close();
+  assert.deepEqual(await left, { boardId: defaultBoardId, connectionId: originalId });
+  await reconnected;
+  assert.notEqual(tab.socket.id, originalId);
+  assert.deepEqual((await peer.join(defaultBoardId)).participants, []);
+
+  const joined = receivePresence(peer.socket, "joined");
+  assert.deepEqual((await tab.join(defaultBoardId)).participants, [participantFor(peer.socket)]);
+  assert.deepEqual(await joined, {
+    boardId: defaultBoardId,
+    participant: participantFor(tab.socket),
+  });
+});
+
+test("owner, editor and viewer cursors are shared without changing scene revisions", async (t) => {
+  const { connect, jwt, service } = await startRoom(t);
+  const owner = await connect();
+  const editor = await connect(defaultBoardId, {
+    auth: { accessToken: jwt.sign({ sub: editorId }) },
+  });
+  const viewer = await connect(defaultBoardId, {
+    auth: { accessToken: jwt.sign({ sub: viewerId }) },
+  });
+  const initial = await owner.patch(element, null, {});
+  assert.equal(initial.ok, true);
+  await Promise.all([editor.receive(), viewer.receive()]);
+  const apply = t.mock.method(service, "applyPatch");
+
+  for (const [sender, ...peers] of [
+    [owner, editor, viewer],
+    [editor, viewer, owner],
+    [viewer, owner, editor],
+  ]) {
+    const position = { boardId: defaultBoardId, x: -5.25, y: 0 };
+    const received = peers.map(({ socket }) => receivePresence(socket, "cursor"));
+    sender.socket.emit("board.presence.cursor", position);
+    for (const cursor of await Promise.all(received)) {
+      assert.deepEqual(cursor, { ...position, connectionId: sender.socket.id });
+    }
+  }
+
+  const { participants } = await owner.join(defaultBoardId);
+  assert.deepEqual(participants, [
+    { ...participantFor(editor.socket, editorId), cursor: { x: -5.25, y: 0 } },
+    { ...participantFor(viewer.socket, viewerId), cursor: { x: -5.25, y: 0 } },
+  ]);
+  assert.equal(apply.mock.callCount(), 0);
+  assert.deepEqual(service.getSnapshot(defaultBoardId), initial.data);
+  assert.deepEqual(await owner.patch(updatedElement, 1, {}), {
+    ok: true,
+    data: { elements: [{ element: updatedElement, revision: 2 }], files: {} },
+  });
+});
+
+test("cursors are accepted only from the joined board with valid coordinates and server identity", async (t) => {
+  const { connect, accessChanges } = await startRoom(t);
+  const sender = await connect();
+  const peer = await connect();
+  const other = await connect(secondBoardId);
+  const unjoined = await connect(null);
+  const outside = t.mock.fn();
+  other.socket.on("board.presence.cursor", outside);
+  sender.socket.on("board.presence.cursor", outside);
+
+  const position = { boardId: defaultBoardId, x: 1, y: 2 };
+  for (const invalid of [
+    { ...position, boardId: "invalid" },
+    { ...position, boardId: secondBoardId },
+    { ...position, x: Infinity },
+    { ...position, y: "2" },
+    { ...position, connectionId: peer.socket.id },
+  ]) {
+    sender.socket.emit("board.presence.cursor", invalid);
+  }
+  unjoined.socket.emit("board.presence.cursor", position);
+  await unjoined.leave(defaultBoardId);
+  await sender.join(defaultBoardId);
+
+  const finishChange = accessChanges.beginChange(defaultBoardId);
+  try {
+    sender.socket.emit("board.presence.cursor", position);
+    assert.deepEqual(await sender.patch(element, null, {}), { ok: false, reason: "busy" });
+  } finally {
+    finishChange(false);
+  }
+  assert.deepEqual((await peer.join(defaultBoardId)).participants, [participantFor(sender.socket)]);
+  assert.deepEqual((await other.join(secondBoardId)).participants, []);
+
+  const received = receivePresence(peer.socket, "cursor");
+  sender.socket.emit("board.presence.cursor", position);
+  assert.deepEqual(await received, { ...position, connectionId: sender.socket.id });
+  await sender.join(defaultBoardId);
+  await other.join(secondBoardId);
+  assert.equal(outside.mock.callCount(), 0);
+});
+
+test("presence excludes expired peers before their timers and rejects their cursors", async (t) => {
+  const { connect, jwt } = await startRoom(t);
+  const accessToken = jwt.sign({ sub: viewerId }, { expiresIn: 5 });
+  const expired = await connect(defaultBoardId, { auth: { accessToken } });
+  const ownerJoined = receivePresence(expired.socket, "joined");
+  const owner = await connect();
+  await ownerJoined;
+  const expiredId = expired.socket.id;
+  const leaked = t.mock.fn();
+  expired.socket.onAny(leaked);
+  t.mock.method(Date, "now", () => jwt.decode(accessToken).exp * 1000);
+
+  const peer = await connect();
+  assert.deepEqual(peer.participants, [participantFor(owner.socket)]);
+  const received = receivePresence(peer.socket, "cursor");
+  const position = { boardId: defaultBoardId, x: 1, y: 2 };
+  owner.socket.emit("board.presence.cursor", position);
+  assert.deepEqual(await received, { ...position, connectionId: owner.socket.id });
+
+  const expiredCursor = t.mock.fn();
+  peer.socket.on("board.presence.cursor", expiredCursor);
+  const left = receivePresence(peer.socket, "left");
+  const disconnected = once(expired.socket, "disconnect", { signal: AbortSignal.timeout(timeout) });
+  expired.socket.emit("board.presence.cursor", position);
+  const [reason] = await disconnected;
+  assert.equal(reason, "io server disconnect");
+  assert.deepEqual(await left, { boardId: defaultBoardId, connectionId: expiredId });
+  assert.equal(leaked.mock.callCount(), 0);
+  assert.equal(expiredCursor.mock.callCount(), 0);
+});
+
+test("cursor throttling keeps the last accepted position and resets the allowance after 40 ms", async (t) => {
+  const { connect } = await startRoom(t);
+  const sender = await connect();
+  const peer = await connect();
+  let now = Math.ceil(performance.now());
+  t.mock.method(performance, "now", () => now);
+  const cursors = [];
+  peer.socket.on("board.presence.cursor", ({ x }) => cursors.push(x));
+
+  const position = { boardId: defaultBoardId, x: 1, y: 2 };
+  const first = receivePresence(peer.socket, "cursor");
+  sender.socket.emit("board.presence.cursor", position);
+  await first;
+  now += 39;
+  for (const x of [2, 3, 4]) {
+    await sender.join(defaultBoardId);
+    sender.socket.emit("board.presence.cursor", { ...position, x });
+  }
+  await sender.join(defaultBoardId);
+  assert.deepEqual((await peer.join(defaultBoardId)).participants, [
+    { ...participantFor(sender.socket), cursor: { x: 1, y: 2 } },
+  ]);
+
+  now += 1;
+  const next = receivePresence(peer.socket, "cursor");
+  sender.socket.emit("board.presence.cursor", { ...position, x: 5 });
+  await next;
+  assert.deepEqual(cursors, [1, 5]);
+});
+
+test("switching boards or leaving and rejoining allows the first cursor of the new membership", async (t) => {
+  const { connect } = await startRoom(t);
+  const sender = await connect(firstBoardId);
+  const firstPeer = await connect(firstBoardId);
+  const secondPeer = await connect(secondBoardId);
+  const now = Math.ceil(performance.now());
+  t.mock.method(performance, "now", () => now);
+
+  async function expectCursor(boardId, peer, cursor) {
+    sender.socket.emit("board.presence.cursor", { boardId, ...cursor });
+    // ACK от отправителя подтверждает обработку события до чтения списка другим сокетом.
+    assert.equal((await sender.join(boardId)).ok, true);
+    assert.deepEqual((await peer.join(boardId)).participants, [
+      { ...participantFor(sender.socket), cursor },
+    ]);
+  }
+
+  await expectCursor(firstBoardId, firstPeer, { x: 1, y: 0 });
+  assert.equal((await sender.join(secondBoardId)).ok, true);
+  await expectCursor(secondBoardId, secondPeer, { x: 2, y: 0 });
+
+  assert.deepEqual(await sender.leave(secondBoardId), { ok: true });
+  assert.equal((await sender.join(secondBoardId)).ok, true);
+  await expectCursor(secondBoardId, secondPeer, { x: 3, y: 0 });
+});
 
 test("the API serves HTTP and accepts board patches on the same port", async (t) => {
   const { connect, url } = await startRoom(t);
@@ -261,10 +492,11 @@ test("REST and Socket.IO accept the same access token", async (t) => {
   });
   assert.equal(expired.status, 401);
 
-  await connect(null);
+  await connect(null, { auth: { accessToken, userId: editorId, username: "Подмена" } });
   assert.equal(connected.mock.callCount(), 1);
   assert.deepEqual(connected.mock.calls[0].arguments[0].data, {
     userId: USER_ID,
+    username: user.name,
     expiresAt: jwt.decode(accessToken).exp * 1000,
   });
 });
@@ -586,6 +818,14 @@ test("a member revoke disconnects every tab only on that board and rejects a sta
   const joining = newcomer.join(defaultBoardId);
   await readStarted.promise;
 
+  const departures = [];
+  owner.socket.on("board.presence.left", (event) => departures.push(event));
+  const leaked = t.mock.fn();
+  const revokedIds = tabs.map(({ socket }) => {
+    socket.on("board.presence.left", leaked);
+    return socket.id;
+  });
+  unaffected.socket.on("board.presence.left", leaked);
   const disconnected = tabs.map(({ socket }) =>
     once(socket, "disconnect", { signal: AbortSignal.timeout(timeout) }),
   );
@@ -601,6 +841,15 @@ test("a member revoke disconnects every tab only on that board and rejects a sta
   heldRead.mock.restore();
   assert.deepEqual(await newcomer.join(defaultBoardId), { ok: false, reason: "not-found" });
   assert.deepEqual(await newcomer.patch(element, null, {}), { ok: false, reason: "not-joined" });
+  assert.deepEqual((await owner.join(defaultBoardId)).participants, [
+    participantFor(viewer.socket, viewerId),
+  ]);
+  assert.deepEqual(
+    departures,
+    revokedIds.map((connectionId) => ({ boardId: defaultBoardId, connectionId })),
+  );
+  assert.deepEqual((await unaffected.join(firstBoardId)).participants, []);
+  assert.equal(leaked.mock.callCount(), 0);
 
   const result = await owner.patch(element, null, {});
   assert.equal(result.ok, true);
@@ -724,6 +973,7 @@ test("BoardSyncGateway sends a new snapshot when Socket.IO reconnects after rest
     boardId: defaultBoardId,
     role: "owner",
     snapshot: emptySnapshot,
+    participants: [],
   });
   assert.notEqual(sender.socket.id, originalId);
   assert.deepEqual(await sender.patch(updatedElement, null, {}), {
@@ -777,12 +1027,21 @@ test("a socket can only patch its joined board and stops receiving updates after
     boardId: firstBoardId,
     role: "owner",
     snapshot: patchFirst.data,
+    participants: [participantFor(first.socket)],
   });
+  const leftFirst = receivePresence(first.socket, "left");
+  const joinedSecond = receivePresence(second.socket, "joined");
   assert.deepEqual(await client.join(secondBoardId), {
     ok: true,
     boardId: secondBoardId,
     role: "owner",
     snapshot: emptySnapshot,
+    participants: [participantFor(second.socket)],
+  });
+  assert.deepEqual(await leftFirst, { boardId: firstBoardId, connectionId: client.socket.id });
+  assert.deepEqual(await joinedSecond, {
+    boardId: secondBoardId,
+    participant: participantFor(client.socket),
   });
   assert.deepEqual(await client.leave(firstBoardId), { ok: false });
   assert.equal((await first.patch(updatedElement, 1, {})).ok, true);
@@ -790,7 +1049,9 @@ test("a socket can only patch its joined board and stops receiving updates after
   const patchSecond = await second.patch(element, null, {});
   assert.equal(patchSecond.ok, true);
   assert.deepEqual(await client.receive(), patchSecond.data);
+  const leftSecond = receivePresence(second.socket, "left");
   assert.deepEqual(await client.leave(secondBoardId), { ok: true });
+  assert.deepEqual(await leftSecond, { boardId: secondBoardId, connectionId: client.socket.id });
   assert.deepEqual(await client.patch(updatedElement, 1, {}), rejected);
   assert.equal((await second.patch(updatedElement, 1, {})).ok, true);
 
@@ -818,6 +1079,7 @@ test("rejoining after the last socket reconnects restores its board and revision
     boardId: defaultBoardId,
     role: "owner",
     snapshot: { elements: [{ element, revision: 1 }], files },
+    participants: [],
   });
   assert.deepEqual(await client.patch(updatedElement, 1, {}), {
     ok: true,
@@ -1003,19 +1265,24 @@ test("Engine.IO disconnects on an oversized message without updating the board",
 test("join, leave and patch return failure ACKs when the server throws", async (t) => {
   const { connect, service } = await startRoom(t);
   const client = await connect(firstBoardId);
+  const peer = await connect(secondBoardId);
+  const announcements = t.mock.fn();
+  peer.socket.on("board.presence.joined", announcements);
   const snapshot = t.mock.method(service, "getSnapshot", () => {
     throw new Error("snapshot");
   });
   assert.deepEqual(await client.join(secondBoardId), { ok: false, reason: "internal" });
   snapshot.mock.restore();
+  assert.deepEqual((await peer.join(secondBoardId)).participants, []);
+  assert.equal(announcements.mock.callCount(), 0);
   assert.deepEqual(await client.patch(element, null, {}), { ok: false, reason: "not-joined" });
 
-  const peer = await connect(secondBoardId);
   assert.deepEqual(await client.join(firstBoardId), {
     ok: true,
     boardId: firstBoardId,
     role: "owner",
     snapshot: emptySnapshot,
+    participants: [],
   });
   const leave = t.mock.method(Socket.prototype, "leave", () => {
     throw new Error("leave");
@@ -1034,6 +1301,7 @@ test("join, leave and patch return failure ACKs when the server throws", async (
     boardId: secondBoardId,
     role: "owner",
     snapshot: emptySnapshot,
+    participants: [participantFor(peer.socket)],
   });
   assert.equal((await peer.patch(element, null, {})).ok, true);
   assert.deepEqual(await client.receive(), { elements: [{ element, revision: 1 }], files: {} });
