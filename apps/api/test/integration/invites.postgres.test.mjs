@@ -390,6 +390,18 @@ test("board invites on PostgreSQL", async (t) => {
       assert.equal((await accept(request, board.stranger, invite.token)).status, 200);
     });
 
+    await t.test("a revoked or expired link is refused without taking the board lock", async () => {
+      const board = await fixture(db);
+      for (const data of [{ revokedAt: new Date() }, { expiresAt: new Date(Date.now() - 1000) }]) {
+        const invite = await seedInvite(db, board, data);
+        const response = await holdingBoardLock(db, board.id, () =>
+          accept(request, board.stranger, invite.token),
+        );
+        assert.equal(response.status, 404);
+        assert.equal(response.body.error, "INVITE_NOT_FOUND");
+      }
+    });
+
     const revoke = (request, board, userId, inviteId) =>
       request("DELETE", `${invitesPath(board.id)}/${inviteId}`, { userId });
     const storedInvite = (id) => db.boardInvite.findUniqueOrThrow({ where: { id } });

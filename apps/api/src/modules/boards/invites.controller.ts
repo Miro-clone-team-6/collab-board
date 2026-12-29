@@ -7,6 +7,7 @@ import {
   HttpStatus,
   Param,
   Post,
+  UseGuards,
   UseInterceptors,
 } from "@nestjs/common";
 import {
@@ -21,8 +22,10 @@ import {
   ApiParam,
   ApiServiceUnavailableResponse,
   ApiTags,
+  ApiTooManyRequestsResponse,
   ApiUnauthorizedResponse,
 } from "@nestjs/swagger";
+import { Throttle, ThrottlerGuard } from "@nestjs/throttler";
 import { ZodSerializerDto, ZodSerializerInterceptor } from "nestjs-zod";
 import type { User } from "../../generated/prisma/client.js";
 import { CurrentUser } from "../auth/decorators/current-user.decorator.js";
@@ -103,6 +106,8 @@ export class InvitesController {
 
   @Post("invites/accept")
   @HttpCode(HttpStatus.OK)
+  @UseGuards(ThrottlerGuard)
+  @Throttle({ default: { ttl: 60_000, limit: 10 } })
   @ApiOperation({ summary: "Join a board by an invite token" })
   @ApiOkResponse({ description: "Board with the caller's actual role", type: BoardCardDto })
   @ApiBadRequestResponse({ description: "Invalid request body" })
@@ -110,6 +115,7 @@ export class InvitesController {
   @ApiNotFoundResponse({
     description: "INVITE_NOT_FOUND — link is unknown, expired, revoked or its board is deleted",
   })
+  @ApiTooManyRequestsResponse({ description: "Too many requests" })
   @ApiServiceUnavailableResponse(busy)
   @ZodSerializerDto(BoardCardDto)
   accept(

@@ -28,7 +28,7 @@
 | `POST /boards/:id/invites` | owner | `CreateBoardInviteRequest` | 201 `CreatedBoardInvite` | 400, 401, 403, 404, 503 |
 | `GET /boards/:id/invites` | owner | — | 200 `BoardInviteListResponse` | 400, 401, 403, 404 |
 | `DELETE /boards/:id/invites/:inviteId` | owner | — | 204 | 400, 401, 403, 404, 503 |
-| `POST /invites/accept` | вошедший | `AcceptBoardInviteRequest` | 200 `BoardCard` | 400, 401, 403, 404, 503 |
+| `POST /invites/accept` | вошедший | `AcceptBoardInviteRequest` | 200 `BoardCard` | 400, 401, 403, 404, 429, 503 |
 | `GET /boards/:id/members` | owner, editor, viewer | — | 200 `BoardMemberListResponse` | 400, 401, 404 |
 | `PATCH /boards/:id/members/:userId` | owner | `UpdateBoardMemberRequest` | 200 `BoardMember` | 400, 401, 403, 404, 503 |
 | `DELETE /boards/:id/members/:userId` | owner | — | 204 | 400, 401, 403, 404, 503 |

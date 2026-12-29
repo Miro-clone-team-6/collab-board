@@ -152,3 +152,20 @@ test("board invites HTTP boundary", async (t) => {
     }
   });
 });
+
+test("accepting invites is rate limited", async (t) => {
+  const { request } = await startBoardsApp(
+    t,
+    { user: { findUnique: async () => ({ id: userId }) } },
+    { rateLimit: true },
+  );
+
+  // Тело не проходит проверку, но попытка все равно считается.
+  for (let attempt = 1; attempt <= 10; attempt++) {
+    assert.equal((await request("POST", accept, { userId, body: {} })).status, 400, `${attempt}`);
+  }
+  assert.equal((await request("POST", accept, { userId, body: {} })).status, 429);
+
+  const { body } = await request("GET", "/docs-json");
+  assert.ok(body.paths["/api/v1/invites/accept"].post.responses[429]);
+});

@@ -37,8 +37,8 @@ function toInvite(invite: StoredInvite, now: Date): BoardInvite {
   };
 }
 
-function requireUsable(invite: StoredInvite | null): StoredInvite {
-  // Время берется здесь, то есть уже после получения замка доски.
+function requireUsable<T extends StoredInvite>(invite: T | null): T {
+  // Время берется в момент вызова: под замком оно уже позже ожидания.
   if (!invite || inviteStatus(invite, new Date()) !== "active") throw new InviteNotFoundError();
   return invite;
 }
@@ -84,8 +84,9 @@ export class InvitesService {
 
   async accept(userId: string, input: AcceptBoardInviteRequest): Promise<BoardCard> {
     const tokenHash = hashInviteToken(input.token);
-    const boardId = await this.invites.findBoardId(tokenHash);
-    if (!boardId) throw new InviteNotFoundError();
+    // Отзыв и срок необратимы, поэтому негодная ссылка отклоняется, не занимая замок доски.
+    // Годная проверяется еще раз под замком.
+    const { boardId } = requireUsable(await this.invites.findByTokenHash(tokenHash));
     const { board, role } = await this.invites.accept(boardId, tokenHash, userId, requireUsable);
     return toBoardCard(board, role);
   }

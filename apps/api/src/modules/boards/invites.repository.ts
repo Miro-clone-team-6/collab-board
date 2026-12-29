@@ -85,13 +85,12 @@ export class InvitesRepository {
     });
   }
 
-  // Читает без замка и только доску: по ней понятно, какую строку блокировать.
-  async findBoardId(tokenHash: string): Promise<string | undefined> {
-    const invite = await this.prisma.boardInvite.findUnique({
+  // Читает без замка: по приглашению понятно, какую доску блокировать и стоит ли вообще.
+  findByTokenHash(tokenHash: string) {
+    return this.prisma.boardInvite.findUnique({
       where: { tokenHash },
-      select: { boardId: true },
+      select: { ...inviteFields, boardId: true },
     });
-    return invite?.boardId;
   }
 
   accept(
