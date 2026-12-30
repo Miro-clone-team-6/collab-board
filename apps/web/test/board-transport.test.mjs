@@ -48,6 +48,20 @@ const boardId = "00000000-0000-4000-8000-000000000001";
 const joinAck = { ok: true, boardId, role: "owner", snapshot };
 const snapshotMessage = { event: "snapshot", role: "owner", data: snapshot };
 const connectPacket = (accessToken = "session-token") => `40${JSON.stringify({ accessToken })}`;
+const otherBoardId = "00000000-0000-4000-8000-000000000002";
+const participant = {
+  connectionId: "first-tab",
+  userId: "00000000-0000-4000-8000-000000000003",
+  username: "Alex",
+};
+const secondTab = { ...participant, connectionId: "second-tab" };
+const cursorEvent = "board.presence.cursor";
+
+function sentCursors(wire) {
+  return wire.sent
+    .filter((packet) => packet.startsWith(`42["${cursorEvent}",`))
+    .map((packet) => JSON.parse(packet.slice(2))[1]);
+}
 
 function setup(t) {
   setAccessToken("session-token");
@@ -75,6 +89,9 @@ function setup(t) {
       receive(data) {
         this.onmessage({ data });
       },
+      receiveEvent(event, data) {
+        this.receive(`42${JSON.stringify([event, data])}`);
+      },
       acknowledge(packet, ...results) {
         const [, id] = /^42(\d+)\[/.exec(packet);
         this.receive(`43${id}${JSON.stringify(results)}`);
@@ -89,11 +106,13 @@ function setup(t) {
   });
 
   const messages = [];
+  const presence = [];
   const onReconnect = t.mock.fn();
   const onJoinRejected = t.mock.fn();
   const transport = createTransport({
     boardId,
     onMessage: (message) => messages.push(message),
+    onPresenceChange: (participants) => presence.push(participants),
     onReconnect,
     onJoinRejected,
   });
@@ -121,7 +140,7 @@ function setup(t) {
     return { socket, sid };
   }
 
-  async function open({ withSnapshot = true, accessToken, role = "owner" } = {}) {
+  async function open({ withSnapshot = true, accessToken, role = "owner", participants } = {}) {
     const { socket, sid } = handshake(accessToken);
     socket.receive(`40${JSON.stringify({ sid })}`);
     await setImmediate();
@@ -131,7 +150,13 @@ function setup(t) {
       { boardId },
     ]);
     assert.equal(transport.isOpen(), false);
-    if (withSnapshot) socket.acknowledge(socket.joinPacket, { ...joinAck, role });
+    if (withSnapshot) {
+      socket.acknowledge(socket.joinPacket, {
+        ...joinAck,
+        role,
+        ...(participants && { participants }),
+      });
+    }
     await setImmediate();
     assert.equal(transport.isOpen(), withSnapshot);
     return socket;
@@ -146,6 +171,7 @@ function setup(t) {
     transport,
     sockets,
     messages,
+    presence,
     onReconnect,
     onJoinRejected,
     open,
@@ -466,6 +492,147 @@ test("the transport waits for the joined board's snapshot before processing patc
   await setImmediate();
   assert.equal(transport.isOpen(), true);
   assert.deepEqual(messages, [snapshotMessage, { event: "patch", data: patchData }]);
+});
+
+test("presence tracks participant connections independently, including tabs of the same user", async (t) => {
+  const { open, presence } = setup(t);
+  const initial = { ...participant, cursor: { x: 10, y: 20 } };
+  const wire = await open({ participants: [initial] });
+  assert.deepEqual(presence, [[initial]]);
+
+  wire.receiveEvent("board.presence.joined", { boardId, participant: secondTab });
+  wire.receiveEvent(cursorEvent, { boardId, connectionId: secondTab.connectionId, x: -1, y: 2 });
+  wire.receiveEvent("board.presence.left", { boardId, connectionId: initial.connectionId });
+  wire.receiveEvent(cursorEvent, { boardId, connectionId: initial.connectionId, x: 3, y: 4 });
+  await setImmediate();
+
+  const updatedTab = { ...secondTab, cursor: { x: -1, y: 2 } };
+  assert.deepEqual(presence, [
+    [initial],
+    [initial, secondTab],
+    [initial, updatedTab],
+    [updatedTab],
+  ]);
+});
+
+test("presence ignores invalid events, other boards and events received before joining", async (t) => {
+  const { open, presence, onReconnect } = setup(t);
+  const wire = await open({ withSnapshot: false });
+  wire.receiveEvent("board.presence.joined", { boardId, participant });
+  await setImmediate();
+  assert.deepEqual(presence, []);
+
+  wire.acknowledge(wire.joinPacket, joinAck);
+  wire.receiveEvent("board.presence.joined", { boardId: otherBoardId, participant: secondTab });
+  wire.receiveEvent("board.presence.joined", { boardId, participant });
+  wire.receiveEvent("board.presence.left", {
+    boardId: otherBoardId,
+    connectionId: participant.connectionId,
+  });
+  wire.receiveEvent(cursorEvent, {
+    boardId: otherBoardId,
+    connectionId: participant.connectionId,
+    x: 1,
+    y: 2,
+  });
+  wire.receiveEvent(cursorEvent, {
+    boardId,
+    connectionId: participant.connectionId,
+    x: "invalid",
+    y: 2,
+  });
+  wire.receiveEvent(cursorEvent, { boardId, connectionId: secondTab.connectionId, x: 1, y: 2 });
+  await setImmediate();
+
+  assert.deepEqual(presence, [[], [participant]]);
+  assert.equal(onReconnect.mock.callCount(), 0);
+});
+
+test("reconnect clears presence and pending cursors and accepts only the new membership", async (t) => {
+  const { transport, open, advance, presence } = setup(t);
+  const first = await open({ participants: [participant] });
+  transport.sendCursor({ x: 1, y: 2 });
+  transport.sendCursor({ x: 3, y: 4 });
+  first.drop();
+  assert.deepEqual(presence, [[participant], []]);
+
+  await advance(reconnectDelay);
+  const second = await open({ withSnapshot: false });
+  second.acknowledge(first.joinPacket, { ...joinAck, participants: [participant] });
+  first.receiveEvent("board.presence.joined", { boardId, participant });
+  transport.sendCursor({ x: 5, y: 6 });
+  await setImmediate();
+  assert.deepEqual(presence, [[participant], []]);
+
+  second.acknowledge(second.joinPacket, { ...joinAck, participants: [secondTab] });
+  first.receiveEvent("board.presence.joined", { boardId, participant });
+  first.receiveEvent("board.presence.left", { boardId, connectionId: secondTab.connectionId });
+  second.receiveEvent(cursorEvent, { boardId, connectionId: participant.connectionId, x: 7, y: 8 });
+  await advance(50);
+  assert.deepEqual(presence, [[participant], [], [secondTab]]);
+  assert.deepEqual(sentCursors(first), [{ boardId, x: 1, y: 2 }]);
+  assert.deepEqual(sentCursors(second), []);
+
+  transport.sendCursor({ x: 9, y: 10 });
+  assert.deepEqual(sentCursors(second), [{ boardId, x: 9, y: 10 }]);
+});
+
+test("outgoing cursors wait for join and send the latest position at most every 50 ms", async (t) => {
+  const { transport, open, advance, presence } = setup(t);
+  const wire = await open({ withSnapshot: false });
+  transport.sendCursor({ x: 0, y: 0 });
+  wire.acknowledge(wire.joinPacket, { ...joinAck, role: "viewer" });
+  await advance(50);
+  assert.deepEqual(sentCursors(wire), []);
+  assert.deepEqual(presence, [[]]);
+
+  transport.sendCursor({ x: 1, y: 2 });
+  await advance(25);
+  transport.sendCursor({ x: 3, y: 4 });
+  await advance(24);
+  transport.sendCursor({ x: 5, y: 6 });
+  assert.deepEqual(sentCursors(wire), [{ boardId, x: 1, y: 2 }]);
+
+  await advance(1);
+  assert.deepEqual(sentCursors(wire), [
+    { boardId, x: 1, y: 2 },
+    { boardId, x: 5, y: 6 },
+  ]);
+  await advance(100);
+  assert.equal(sentCursors(wire).length, 2);
+});
+
+test("volatile cursor packets are dropped under backpressure", async (t) => {
+  const { transport, open, advance } = setup(t);
+  const timeout = t.mock.method(Socket.prototype, "timeout");
+  const wire = await open();
+  const { this: socket } = timeout.mock.calls[0];
+  const websocket = socket.io.engine.transport;
+
+  websocket.writable = false;
+  transport.sendCursor({ x: 1, y: 2 });
+  websocket.writable = true;
+  websocket.emit("drain");
+  await advance(50);
+  assert.deepEqual(sentCursors(wire), []);
+
+  transport.sendCursor({ x: 3, y: 4 });
+  assert.deepEqual(sentCursors(wire), [{ boardId, x: 3, y: 4 }]);
+});
+
+test("dispose clears participants and queued cursors and ignores late presence events", async (t) => {
+  const { transport, open, advance, presence } = setup(t);
+  const wire = await open({ participants: [participant] });
+  transport.sendCursor({ x: 1, y: 2 });
+  transport.sendCursor({ x: 3, y: 4 });
+
+  transport.dispose();
+  transport.sendCursor({ x: 5, y: 6 });
+  wire.receiveEvent("board.presence.joined", { boardId, participant: secondTab });
+  await advance(50);
+
+  assert.deepEqual(presence, [[participant], []]);
+  assert.deepEqual(sentCursors(wire), [{ boardId, x: 1, y: 2 }]);
 });
 
 test("join at capacity disconnects and can succeed after a manual reconnect", async (t) => {

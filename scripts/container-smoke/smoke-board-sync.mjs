@@ -8,14 +8,16 @@ const timeout = 5_000;
 async function signIn(webUrl) {
   const email = `smoke-${randomUUID()}@example.test`;
   const password = randomUUID();
+  const username = "Smoke test";
   const registered = await fetch(new URL("/api/v1/auth/register", webUrl), {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ email, password, name: "Smoke test" }),
+    body: JSON.stringify({ email, password, name: username }),
     signal: AbortSignal.timeout(timeout),
   });
   assert.equal(registered.status, 201);
-  await registered.body?.cancel();
+  const { id: userId } = await registered.json();
+  assert.ok(typeof userId === "string" && userId.length > 0);
 
   const session = await fetch(new URL("/api/v1/auth/login", webUrl), {
     method: "POST",
@@ -26,11 +28,11 @@ async function signIn(webUrl) {
   assert.equal(session.status, 200);
   const { accessToken } = await session.json();
   assert.ok(typeof accessToken === "string" && accessToken.length > 0);
-  return accessToken;
+  return { accessToken, userId, username };
 }
 
 export async function verifyBoardSync(webUrl) {
-  const accessToken = await signIn(webUrl);
+  const { accessToken, userId, username } = await signIn(webUrl);
   const created = await fetch(new URL("/api/v1/boards", webUrl), {
     method: "POST",
     headers: { "content-type": "application/json", Authorization: `Bearer ${accessToken}` },
@@ -68,21 +70,34 @@ export async function verifyBoardSync(webUrl) {
 
   async function join(socket) {
     await connect(socket);
-    const ack = await socket.timeout(timeout).emitWithAck("board.join", { boardId });
-    assert.deepEqual(ack, {
-      ok: true,
-      boardId,
-      role: "owner",
-      snapshot: { elements: [], files: {} },
-    });
+    return socket.timeout(timeout).emitWithAck("board.join", { boardId });
+  }
+
+  function participant(socket) {
+    return { connectionId: socket.id, userId, username };
   }
 
   try {
-    await Promise.all([
+    const [senderAck, peerAck] = await Promise.all([
       join(sender),
       join(peer),
       assert.rejects(connect(untrusted), "The proxy accepted an untrusted WebSocket Origin"),
     ]);
+    const expectedJoin = {
+      ok: true,
+      boardId,
+      role: "owner",
+      snapshot: { elements: [], files: {} },
+    };
+    const senderJoinedFirst = senderAck.participants?.length === 0;
+    assert.deepEqual(senderAck, {
+      ...expectedJoin,
+      participants: senderJoinedFirst ? [] : [participant(peer)],
+    });
+    assert.deepEqual(peerAck, {
+      ...expectedJoin,
+      participants: senderJoinedFirst ? [participant(sender)] : [],
+    });
     const element = {
       id: "smoke-element",
       isDeleted: false,

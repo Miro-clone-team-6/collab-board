@@ -18,6 +18,8 @@ import {
   type BoardLeaveAck,
   BoardLeaveSchema,
   type BoardPatchAck,
+  BoardPresenceCursorSchema,
+  type BoardPresenceParticipant,
   BoardSyncAuthSchema,
   type BoardSyncClientEvents,
   type BoardSyncConnectError,
@@ -33,6 +35,7 @@ import { BoardNotFoundError } from "./errors/board-not-found.error.js";
 
 const MAX_JOIN_BURST = 8;
 const JOIN_TOKEN_INTERVAL_MS = 1_000;
+const CURSOR_INTERVAL_MS = 40;
 const MAX_QUEUED_BYTES = 12 * 1024 * 1024;
 const MAX_QUEUED_PACKETS = 64;
 const MAX_TIMEOUT_MS = 2 ** 31 - 1;
@@ -41,8 +44,14 @@ const roomName = (boardId: BoardId) => `board:${boardId}`;
 
 type BoardSocketData = {
   userId: string;
+  username: string;
   expiresAt: number;
-  board?: { id: BoardId; role: BoardAccessRole };
+  board?: {
+    id: BoardId;
+    role: BoardAccessRole;
+    cursor?: BoardPresenceParticipant["cursor"];
+    lastCursorAt?: number;
+  };
   changingBoard?: boolean;
   joinBudget?: { tokens: number; at: number };
 };
@@ -87,18 +96,18 @@ export class BoardSyncGateway
     this.accessChanges.onInvalidate((boardId, userId) => {
       const room = roomName(boardId);
       const { adapter, sockets } = server.sockets;
-      const affected: BoardSocket[] = [];
+      const affected: { socket: BoardSocket; wasMember: boolean }[] = [];
       for (const id of adapter.rooms.get(room) ?? []) {
         const socket = sockets.get(id);
         if (socket && (userId === undefined || socket.data.userId === userId)) {
-          affected.push(socket);
-          // Отзываем право на запись до первой попытки отключить сокет.
-          this.releaseMembership(socket, boardId);
+          // Снимаем членство всех затронутых сокетов до рассылки и отключения.
+          affected.push({ socket, wasMember: this.clearMembership(socket, boardId) });
         }
       }
 
       let failure: { error: unknown } | undefined;
-      for (const socket of affected) {
+      for (const { socket, wasMember } of affected) {
+        if (wasMember && userId !== undefined) this.notifyDeparture(socket, boardId);
         try {
           try {
             socket.leave(room);
@@ -127,6 +136,7 @@ export class BoardSyncGateway
         if (expiresAt <= Date.now()) return next(connectionError("expired"));
 
         client.data.userId = result.user.id;
+        client.data.username = result.user.name.trim() || result.user.id;
         client.data.expiresAt = expiresAt;
       } catch {
         this.logger.error("Board sync authentication failed");
@@ -180,10 +190,56 @@ export class BoardSyncGateway
     return false;
   }
 
-  private releaseMembership(client: BoardSocket, boardId: BoardId): void {
-    if (client.data.board?.id !== boardId) return;
+  private clearMembership(client: BoardSocket, boardId: BoardId): boolean {
+    if (client.data.board?.id !== boardId) return false;
     delete client.data.board;
     this.boardSync.releaseBoard(boardId);
+    return true;
+  }
+
+  private releaseMembership(client: BoardSocket, boardId: BoardId): void {
+    if (this.clearMembership(client, boardId)) this.notifyDeparture(client, boardId);
+  }
+
+  private *presencePeers(client: BoardSocket, boardId: BoardId): Iterable<BoardSocket> {
+    const { adapter, sockets } = client.nsp;
+    for (const id of adapter.rooms.get(roomName(boardId)) ?? []) {
+      if (id === client.id) continue;
+      const peer = sockets.get(id);
+      if (peer?.connected && peer.data.board?.id === boardId && peer.data.expiresAt > Date.now()) {
+        yield peer;
+      }
+    }
+  }
+
+  private participant(client: BoardSocket): BoardPresenceParticipant {
+    const { userId, username, board } = client.data;
+    return {
+      connectionId: client.id,
+      userId,
+      username,
+      ...(board?.cursor && { cursor: board.cursor }),
+    };
+  }
+
+  private notifyPresence(
+    client: BoardSocket,
+    boardId: BoardId,
+    send: (peer: BoardSocket) => void,
+  ): void {
+    for (const peer of this.presencePeers(client, boardId)) {
+      try {
+        send(peer);
+      } catch (error) {
+        this.logger.error("Board presence delivery failed", error);
+      }
+    }
+  }
+
+  private notifyDeparture(client: BoardSocket, boardId: BoardId): void {
+    this.notifyPresence(client, boardId, (peer) => {
+      peer.emit("board.presence.left", { boardId, connectionId: client.id });
+    });
   }
 
   private takeJoinToken(client: BoardSocket): boolean {
@@ -264,9 +320,20 @@ export class BoardSyncGateway
       }
       const snapshot = this.boardSync.getSnapshot(boardId);
       if (!this.isActive(client)) return;
-      client.data.board = { id: boardId, role };
+      const participants = Array.from(this.presencePeers(client, boardId), (peer) =>
+        this.participant(peer),
+      );
+      const membership = client.data.board;
+      if (membership?.id === boardId) membership.role = role;
+      else client.data.board = { id: boardId, role };
       reservation = false;
-      ack?.({ ok: true, boardId, role, snapshot });
+      ack?.({ ok: true, boardId, role, snapshot, participants });
+      if (previousBoard !== boardId) {
+        const participant = this.participant(client);
+        this.notifyPresence(client, boardId, (peer) => {
+          peer.emit("board.presence.joined", { boardId, participant });
+        });
+      }
     } catch (error) {
       if (error instanceof BoardNotFoundError) {
         ack?.({ ok: false, reason: "not-found" });
@@ -318,6 +385,29 @@ export class BoardSyncGateway
     } finally {
       client.data.changingBoard = false;
     }
+  }
+
+  @SubscribeMessage("board.presence.cursor")
+  updateCursor(@MessageBody() data: unknown, @ConnectedSocket() sender: BoardSocket): void {
+    const { board, changingBoard } = sender.data;
+    if (!this.isActive(sender) || !board || changingBoard) return;
+
+    const request = BoardPresenceCursorSchema.safeParse(data);
+    if (!request.success || request.data.boardId !== board.id) return;
+    if (!sender.rooms.has(roomName(board.id)) || !this.access.allows(board.role, "read")) return;
+    if (this.accessChanges.isChanging(board.id)) return;
+
+    const now = performance.now();
+    const { lastCursorAt } = board;
+    if (lastCursorAt !== undefined && now - lastCursorAt < CURSOR_INTERVAL_MS) return;
+
+    const { x, y } = request.data;
+    board.lastCursorAt = now;
+    board.cursor = { x, y };
+    const event = { boardId: board.id, connectionId: sender.id, x, y };
+    this.notifyPresence(sender, board.id, (peer) => {
+      peer.volatile.emit("board.presence.cursor", event);
+    });
   }
 
   @SubscribeMessage("patch")

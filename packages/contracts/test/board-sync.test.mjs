@@ -14,6 +14,11 @@ import {
   BoardPatchAckSchema,
   BoardPatchBroadcastSchema,
   BoardPatchSchema,
+  BoardPresenceCursorBroadcastSchema,
+  BoardPresenceCursorSchema,
+  BoardPresenceJoinedSchema,
+  BoardPresenceLeftSchema,
+  BoardPresenceParticipantSchema,
   BoardRevisionSchema,
   BoardSnapshotSchema,
   BoardSyncAuthSchema,
@@ -45,6 +50,12 @@ const entry = { element, revision: 1 };
 const change = { element, baseRevision: null };
 const snapshot = { elements: [entry], files: { [file.id]: file } };
 const patch = { changes: [change], files: { [file.id]: file } };
+const participant = {
+  connectionId: "socket-tab-1",
+  userId: "ac000000-0000-4000-8000-000000000043",
+  username: "Аня",
+};
+const cursor = { x: -2.5, y: 0 };
 
 test("board sync authentication requires a non-empty access token string", () => {
   const auth = { accessToken: "signed-token" };
@@ -121,7 +132,7 @@ test("board files reject an unsupported MIME type", () => {
   assert.equal(BoardFileSchema.safeParse({ ...file, mimeType: "text/plain" }).success, false);
 });
 
-test("join ACKs accept a snapshot on success or an explicit failure", () => {
+test("join ACKs accept a legacy success without participants or an explicit failure", () => {
   const success = { ok: true, boardId, role: "viewer", snapshot };
   assert.deepEqual(BoardJoinAckSchema.parse(success), success);
   for (const reason of ["invalid", "busy", "not-found", "capacity", "internal"]) {
@@ -130,6 +141,77 @@ test("join ACKs accept a snapshot on success or an explicit failure", () => {
   assert.equal(BoardJoinAckSchema.safeParse({ ok: false }).success, false);
   assert.equal(BoardJoinAckSchema.safeParse({ ok: true, boardId }).success, false);
   assert.equal(BoardJoinAckSchema.safeParse({ ok: true, boardId, snapshot }).success, false);
+});
+
+test("join ACKs accept a presence list alongside the scene", () => {
+  const ack = { ok: true, boardId, role: "viewer", snapshot };
+  for (const participants of [
+    [],
+    [participant, { ...participant, connectionId: "socket-tab-2", cursor }],
+  ]) {
+    const result = { ...ack, participants };
+    assert.deepEqual(BoardJoinAckSchema.parse(result), result);
+  }
+  for (const participants of [null, {}, [{ ...participant, connectionId: "" }]]) {
+    assert.equal(BoardJoinAckSchema.safeParse({ ...ack, participants }).success, false);
+  }
+});
+
+test("presence participants require a connection ID, user UUID and non-blank username", () => {
+  assert.deepEqual(BoardPresenceParticipantSchema.parse(participant), participant);
+  for (const invalid of [
+    { ...participant, connectionId: "" },
+    { ...participant, userId: "socket-tab-1" },
+    { ...participant, username: "   " },
+  ]) {
+    assert.equal(BoardPresenceParticipantSchema.safeParse(invalid).success, false);
+  }
+});
+
+test("presence membership events identify a board and connection", () => {
+  const joined = { boardId, participant };
+  const left = { boardId, connectionId: participant.connectionId };
+  assert.deepEqual(
+    BoardPresenceJoinedSchema.parse({ ...joined, boardId: boardId.toUpperCase() }),
+    joined,
+  );
+  assert.deepEqual(BoardPresenceLeftSchema.parse(left), left);
+  assert.equal(BoardPresenceJoinedSchema.safeParse({ boardId }).success, false);
+  assert.equal(
+    BoardPresenceJoinedSchema.safeParse({ ...joined, boardId: "invalid" }).success,
+    false,
+  );
+  assert.equal(BoardPresenceLeftSchema.safeParse({ ...left, connectionId: "" }).success, false);
+});
+
+test("presence cursor requests carry scene coordinates and broadcasts identify the connection", () => {
+  const request = { boardId, ...cursor };
+  const broadcast = { ...request, connectionId: participant.connectionId };
+  assert.deepEqual(BoardPresenceCursorSchema.parse(request), request);
+  assert.deepEqual(BoardPresenceCursorBroadcastSchema.parse(broadcast), broadcast);
+  assert.equal(BoardPresenceCursorSchema.safeParse(broadcast).success, false);
+  assert.equal(BoardPresenceCursorBroadcastSchema.safeParse(request).success, false);
+  assert.equal(
+    BoardPresenceCursorSchema.safeParse({ ...request, boardId: "invalid" }).success,
+    false,
+  );
+});
+
+test("presence rejects missing, non-numeric and non-finite cursor coordinates", () => {
+  for (const value of [undefined, null, "1", NaN, Infinity, -Infinity]) {
+    for (const position of [
+      { ...cursor, x: value },
+      { ...cursor, y: value },
+    ]) {
+      assert.equal(
+        BoardPresenceParticipantSchema.safeParse({ ...participant, cursor: position }).success,
+        false,
+      );
+      assert.equal(BoardPresenceCursorSchema.safeParse({ boardId, ...position }).success, false);
+      const broadcast = { boardId, connectionId: participant.connectionId, ...position };
+      assert.equal(BoardPresenceCursorBroadcastSchema.safeParse(broadcast).success, false);
+    }
+  }
 });
 
 test("leave ACKs accept both boolean outcomes", () => {
