@@ -450,6 +450,7 @@ test("board operations on PostgreSQL", async (t) => {
           boardId: id,
           role: "viewer",
           snapshot: { elements: [], files: {} },
+          participants: [],
         };
         assert.deepEqual(await join(), snapshot);
 
