@@ -51,31 +51,55 @@ const file = {
   created: 0,
 };
 const files = { [file.id]: file };
+const participant = {
+  connectionId: "first-tab",
+  userId: "alex",
+  username: "Alex",
+  cursor: { x: 10, y: 20 },
+};
+const secondTab = { ...participant, connectionId: "second-tab" };
 
 function setup(t, initial = [], initialRole = "owner", normalize = (elements) => elements) {
   t.mock.timers.enable({ apis: ["setTimeout"] });
+  globalThis.requestAnimationFrame = (callback) => setTimeout(callback, 16);
+  globalThis.cancelAnimationFrame = (id) => clearTimeout(id);
   let options;
   let onChange;
+  let onUserFollow;
   let scene = [];
   let localFiles = {};
+  let collaborators = new Map();
+  let userToFollow = null;
   const addFiles = t.mock.fn((received) => {
     for (const file of received) localFiles[file.id] ??= file;
+  });
+  const updateScene = t.mock.fn(({ elements, collaborators: nextCollaborators, appState }) => {
+    if (elements !== undefined) scene = normalize(elements);
+    if (nextCollaborators !== undefined) collaborators = nextCollaborators;
+    if (appState?.userToFollow === null) userToFollow = null;
+    onChange?.(scene, { collaborators, userToFollow }, localFiles);
   });
   const api = {
     addFiles,
     getFiles: () => localFiles,
     getSceneElementsIncludingDeleted: () => scene,
-    updateScene({ elements }) {
-      scene = normalize(elements);
-      onChange();
-    },
+    updateScene,
     onChange(callback) {
       onChange = callback;
-      return () => {};
+      return () => {
+        onChange = undefined;
+      };
+    },
+    onUserFollow(callback) {
+      onUserFollow = callback;
+      return () => {
+        onUserFollow = undefined;
+      };
     },
     history: { clear() {} },
   };
   const sent = [];
+  const cursors = [];
   const statuses = [];
   const transport = {
     open: true,
@@ -86,7 +110,12 @@ function setup(t, initial = [], initialRole = "owner", normalize = (elements) =>
       sent.push(patch);
       return true;
     },
-    dispose() {},
+    sendCursor(cursor) {
+      cursors.push(cursor);
+    },
+    dispose() {
+      options.onPresenceChange([]);
+    },
   };
   globalThis[transportKey] = (callbacks) => {
     options = callbacks;
@@ -100,15 +129,25 @@ function setup(t, initial = [], initialRole = "owner", normalize = (elements) =>
     (allowed) => permissions.push(allowed),
   );
   delete globalThis[transportKey];
-  t.after(room.dispose);
+  t.after(() => {
+    room.dispose();
+    delete globalThis.requestAnimationFrame;
+    delete globalThis.cancelAnimationFrame;
+  });
 
   function snapshot(elements, files = {}, role = "owner") {
     options.onMessage({ event: "snapshot", role, data: { elements, files } });
   }
+  function stageEdit(elements, nextFiles = localFiles) {
+    scene = elements;
+    localFiles = nextFiles;
+  }
   if (initialRole) snapshot(initial, {}, initialRole);
   return {
     addFiles,
+    updateScene,
     sent,
+    cursors,
     statuses,
     permissions,
     canEdit: room.canEdit,
@@ -116,13 +155,22 @@ function setup(t, initial = [], initialRole = "owner", normalize = (elements) =>
     transport,
     getScene: () => scene,
     getFiles: () => localFiles,
+    getCollaborators: () => collaborators,
+    getUserToFollow: () => userToFollow,
+    selectCollaborator(user) {
+      userToFollow = user;
+      onUserFollow?.({ action: "FOLLOW", userToFollow });
+    },
     retry: room.retry,
+    dispose: room.dispose,
     reconnect: options.onReconnect,
     receive: options.onMessage,
+    presence: options.onPresenceChange,
+    pointerUpdate: room.onPointerUpdate,
+    stageEdit,
     edit(elements, nextFiles = localFiles) {
-      scene = elements;
-      localFiles = nextFiles;
-      onChange();
+      stageEdit(elements, nextFiles);
+      onChange?.();
     },
     tick: (ms = 60) => t.mock.timers.tick(ms),
   };
@@ -161,6 +209,115 @@ test("viewer receives snapshot and patches without sending element or file-only 
   room.receive({ event: "patch", data: { elements: [{ element: incoming, revision: 2 }], files } });
   assert.deepEqual(room.getScene(), [incoming]);
   assert.equal(room.statuses.at(-1), "view-only");
+});
+
+test("presence renders the latest positions once per frame with a key per tab", (t) => {
+  const room = setup(t);
+  const latest = { ...participant, cursor: { x: 0, y: -7 } };
+  const tabWithoutCursor = { ...secondTab, cursor: undefined };
+  room.presence([participant]);
+  room.presence([latest, tabWithoutCursor]);
+  assert.equal(room.updateScene.mock.callCount(), 0);
+
+  room.tick(16);
+  const firstCollaborator = {
+    id: participant.userId,
+    username: participant.username,
+    pointer: { x: 0, y: -7, tool: "pointer" },
+  };
+  const secondCollaborator = { id: participant.userId, username: participant.username };
+  assert.equal(room.updateScene.mock.callCount(), 1);
+  assert.deepEqual(room.updateScene.mock.calls[0].arguments[0], {
+    collaborators: new Map([
+      [participant.connectionId, firstCollaborator],
+      [secondTab.connectionId, secondCollaborator],
+    ]),
+  });
+
+  room.presence([latest]);
+  room.tick(16);
+  assert.deepEqual(
+    room.getCollaborators(),
+    new Map([[participant.connectionId, firstCollaborator]]),
+  );
+  room.presence([]);
+  room.tick(16);
+  assert.equal(room.getCollaborators().size, 0);
+});
+
+test("collaborator-only updates send no patch and an edit in the same commit still syncs", (t) => {
+  const room = setup(t, [{ element: sticker, revision: 1 }]);
+  room.tick();
+
+  room.presence([participant]);
+  room.tick(16);
+  room.tick();
+  assert.deepEqual(room.sent, []);
+
+  const draft = { ...sticker, x: 42, version: 2, versionNonce: 1 };
+  room.stageEdit([draft]);
+  room.presence([{ ...participant, cursor: { x: 30, y: 40 } }]);
+  room.tick(16);
+  room.tick();
+
+  assert.deepEqual(room.sent, [{ changes: [{ element: draft, baseRevision: 1 }], files: {} }]);
+  assert.deepEqual(room.getScene(), [draft]);
+});
+
+test("reconnect and room disposal clear active collaborators and cancel pending frames", (t) => {
+  const room = setup(t);
+  room.presence([participant]);
+  room.tick(16);
+  assert.ok(room.getCollaborators().has(participant.connectionId));
+
+  room.presence([participant, secondTab]);
+  room.presence([]);
+  room.reconnect();
+  assert.equal(room.getCollaborators().size, 0);
+
+  room.snapshot([]);
+  room.presence([secondTab]);
+  room.tick(16);
+  assert.deepEqual([...room.getCollaborators().keys()], [secondTab.connectionId]);
+
+  room.presence([participant, secondTab]);
+  room.dispose();
+  assert.equal(room.getCollaborators().size, 0);
+  room.tick(16);
+  assert.equal(room.getCollaborators().size, 0);
+});
+
+test("a joined viewer can receive and share scene coordinates without editing", (t) => {
+  const room = setup(t, [], null);
+  const movement = {
+    pointer: { x: -30, y: 0, tool: "pointer" },
+    button: "up",
+    pointersMap: new Map(),
+  };
+  room.pointerUpdate(movement);
+  assert.deepEqual(room.cursors, []);
+
+  room.snapshot([], {}, "viewer");
+  room.presence([participant]);
+  room.pointerUpdate(movement);
+  room.tick(16);
+  room.tick();
+  assert.equal(room.canEdit(), false);
+  assert.ok(room.getCollaborators().has(participant.connectionId));
+  assert.deepEqual(room.cursors, [{ x: -30, y: 0 }]);
+  assert.deepEqual(room.sent, []);
+
+  room.reconnect();
+  room.pointerUpdate(movement);
+  assert.equal(room.cursors.length, 1);
+});
+
+test("selecting a collaborator does not leave follow mode active", (t) => {
+  const room = setup(t);
+  room.presence([participant]);
+  room.tick(16);
+  room.selectCollaborator({ socketId: participant.connectionId, username: participant.username });
+  assert.equal(room.getUserToFollow(), null);
 });
 
 test("downgrade parks pending edits and files while the viewer sees the current server scene", (t) => {

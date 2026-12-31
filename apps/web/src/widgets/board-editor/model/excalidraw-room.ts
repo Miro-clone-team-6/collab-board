@@ -1,12 +1,19 @@
 import { CaptureUpdateAction } from "@excalidraw/excalidraw";
 import type { ExcalidrawElement } from "@excalidraw/excalidraw/element/types";
-import type { BinaryFiles, ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
+import type {
+  BinaryFiles,
+  Collaborator,
+  ExcalidrawImperativeAPI,
+  ExcalidrawProps,
+  SocketId,
+} from "@excalidraw/excalidraw/types";
 import {
   BOARD_SYNC_MAX_MESSAGE_BYTES,
   type BoardAccessRole,
   type BoardFile,
   type BoardId,
   BoardPatchSchema,
+  type BoardPresenceParticipant,
 } from "@packages/contracts";
 import { sameElement, sortElements, stickerId } from "./elements";
 import { createFileSync } from "./files";
@@ -29,6 +36,9 @@ export function connectExcalidrawRoom(
   let parkedDrafts: ExcalidrawElement[] = [];
   let sendTimer: ReturnType<typeof setTimeout> | undefined;
   let refusal: LocalRefusal | undefined;
+  let presenceFrame: number | undefined;
+  let latestParticipants: readonly BoardPresenceParticipant[] = [];
+  let hasCollaborators = false;
   const blockedElements = new Map<string, ExcalidrawElement>();
   const blockedFiles = new Map<string, BoardFile>();
   const draftGroupsAwaitingRetry = new Set<string>();
@@ -43,6 +53,7 @@ export function connectExcalidrawRoom(
   const transport = createTransport({
     boardId,
     onMessage: applyMessage,
+    onPresenceChange: scheduleCollaborators,
     onReconnect: handleReconnect,
     onJoinRejected: (reason) => {
       suspendEditing();
@@ -54,6 +65,44 @@ export function connectExcalidrawRoom(
   function canEdit() {
     return ready && (role === "owner" || role === "editor");
   }
+
+  function applyCollaborators(collaborators: Map<SocketId, Collaborator>) {
+    if (!hasCollaborators && collaborators.size === 0) return;
+    hasCollaborators = collaborators.size > 0;
+    api.updateScene({ collaborators });
+  }
+
+  function scheduleCollaborators(participants: readonly BoardPresenceParticipant[]) {
+    if (!ready) return;
+    latestParticipants = participants;
+    if (presenceFrame !== undefined) return;
+    presenceFrame = requestAnimationFrame(() => {
+      presenceFrame = undefined;
+      const collaborators = new Map<SocketId, Collaborator>();
+      for (const { connectionId, userId, username, cursor } of latestParticipants) {
+        collaborators.set(connectionId as SocketId, {
+          id: userId,
+          username,
+          ...(cursor && { pointer: { ...cursor, tool: "pointer" } }),
+        });
+      }
+      latestParticipants = [];
+      applyCollaborators(collaborators);
+    });
+  }
+
+  function clearCollaborators() {
+    if (presenceFrame !== undefined) cancelAnimationFrame(presenceFrame);
+    presenceFrame = undefined;
+    latestParticipants = [];
+    applyCollaborators(new Map());
+  }
+
+  const onPointerUpdate: NonNullable<ExcalidrawProps["onPointerUpdate"]> = ({
+    pointer: { x, y },
+  }) => {
+    if (ready) transport.sendCursor({ x, y });
+  };
 
   function matchesRendered(element: ExcalidrawElement, expected?: ExcalidrawElement) {
     if (sameElement(element, expected)) return true;
@@ -341,6 +390,7 @@ export function connectExcalidrawRoom(
     revisionState.clearPending();
     clearTimeout(sendTimer);
     sendTimer = undefined;
+    clearCollaborators();
   }
 
   function handleReconnect() {
@@ -348,11 +398,18 @@ export function connectExcalidrawRoom(
     setConnection("reconnecting");
   }
 
+  // Excalidraw может объединить обновление collaborators с локальной правкой.
+  // Оставляем проверку черновиков и файлов для каждого onChange.
   const unsubscribe = api.onChange(scheduleSend);
+  const unsubscribeFollow = api.onUserFollow(({ action }) => {
+    // Встроенный список участников включает follow mode при клике на аватар.
+    if (action === "FOLLOW") api.updateScene({ appState: { userToFollow: null } });
+  });
   setCanEdit(false);
   transport.connect();
   return {
     canEdit,
+    onPointerUpdate,
     retry() {
       if (!ready) {
         setConnection("connecting");
@@ -368,8 +425,11 @@ export function connectExcalidrawRoom(
       scheduleSend();
     },
     dispose() {
+      ready = false;
       unsubscribe();
+      unsubscribeFollow();
       clearTimeout(sendTimer);
+      clearCollaborators();
       transport.dispose();
     },
   };

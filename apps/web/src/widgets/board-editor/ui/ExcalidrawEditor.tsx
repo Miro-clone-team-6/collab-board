@@ -7,7 +7,7 @@ import {
   Excalidraw,
   viewportCoordsToSceneCoords,
 } from "@excalidraw/excalidraw";
-import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
+import type { ExcalidrawImperativeAPI, ExcalidrawProps } from "@excalidraw/excalidraw/types";
 import { cn } from "cn";
 import { useTheme } from "next-themes";
 import {
@@ -83,6 +83,10 @@ const ExcalidrawEditor = memo(function ExcalidrawEditor({
     return () => container.removeEventListener("focusout", closeSearchOnBlur);
   }, [api]);
 
+  const onPointerUpdate = useCallback<NonNullable<ExcalidrawProps["onPointerUpdate"]>>((update) => {
+    room.current?.onPointerUpdate(update);
+  }, []);
+
   const addSticky = useCallback(() => {
     if (!api || !room.current?.canEdit()) return;
     const state = api.getAppState();
@@ -157,6 +161,7 @@ const ExcalidrawEditor = memo(function ExcalidrawEditor({
         langCode="ru-RU"
         theme={resolvedTheme === "dark" ? "dark" : "light"}
         handleKeyboardGlobally={false}
+        onPointerUpdate={onPointerUpdate}
         viewModeEnabled={!canEdit}
         renderTopRightUI={renderTopRightUI}
       />
