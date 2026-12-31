@@ -4,6 +4,11 @@ import {
   type BoardPatch,
   BoardPatchAckSchema,
   BoardPatchBroadcastSchema,
+  type BoardPresenceCursor,
+  BoardPresenceCursorBroadcastSchema,
+  BoardPresenceJoinedSchema,
+  BoardPresenceLeftSchema,
+  type BoardPresenceParticipant,
   type BoardSnapshot,
   type BoardSyncClientEvents,
   BoardSyncConnectErrorSchema,
@@ -20,10 +25,14 @@ import type { JoinFailure, ServerMessage } from "./types";
 
 const RESPONSE_TIMEOUT = 5_000;
 const REJOIN_DELAY = 250;
+const CURSOR_INTERVAL = 50;
+
+type CursorPosition = Pick<BoardPresenceCursor, "x" | "y">;
 
 type TransportOptions = {
   boardId: BoardId;
   onMessage: (message: ServerMessage) => void;
+  onPresenceChange?: (participants: readonly BoardPresenceParticipant[]) => void;
   onReconnect: () => void;
   onJoinRejected: (
     reason: JoinFailure | "unauthorized" | "refresh-failed" | "edit-forbidden",
@@ -77,6 +86,7 @@ export function createTransport(options: TransportOptions) {
   });
   let connection = 0;
   let joined = false;
+  let presence: ReturnType<typeof joinPresence> | undefined;
   let rejoinDelay = REJOIN_DELAY;
   let rejoinTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -96,6 +106,9 @@ export function createTransport(options: TransportOptions) {
     // Socket.IO может буферизовать emit при истёкшем heartbeat до события disconnect.
     // Удаляем пакеты до очистки ACK в Socket.IO и до повторной отправки буфера.
     socket.sendBuffer.length = 0;
+    const previousPresence = presence;
+    presence = undefined;
+    previousPresence?.dispose();
   }
 
   function handleConnectionLoss() {
@@ -166,6 +179,80 @@ export function createTransport(options: TransportOptions) {
     return socket.connected && joined;
   }
 
+  function joinPresence(
+    attempt: number,
+    boardId: BoardId,
+    initialParticipants: BoardPresenceParticipant[] = [],
+  ) {
+    const participants = new Map(
+      initialParticipants.map((participant) => [participant.connectionId, participant]),
+    );
+    let pendingCursor: CursorPosition | undefined;
+    let cursorTimer: ReturnType<typeof setTimeout> | undefined;
+
+    function notify() {
+      options.onPresenceChange?.([...participants.values()]);
+    }
+
+    function handleJoined(data: unknown) {
+      if (!isCurrentConnection(attempt)) return;
+      const { success, data: event } = BoardPresenceJoinedSchema.safeParse(data);
+      if (!success || event.boardId !== boardId) return;
+      participants.set(event.participant.connectionId, event.participant);
+      notify();
+    }
+
+    function handleLeft(data: unknown) {
+      if (!isCurrentConnection(attempt)) return;
+      const { success, data: event } = BoardPresenceLeftSchema.safeParse(data);
+      if (success && event.boardId === boardId && participants.delete(event.connectionId)) {
+        notify();
+      }
+    }
+
+    function handleCursor(data: unknown) {
+      if (!isCurrentConnection(attempt)) return;
+      const { success, data: event } = BoardPresenceCursorBroadcastSchema.safeParse(data);
+      if (!success || event.boardId !== boardId) return;
+      const { connectionId, x, y } = event;
+      const participant = participants.get(connectionId);
+      if (!participant) return;
+      participants.set(connectionId, { ...participant, cursor: { x, y } });
+      notify();
+    }
+
+    function flushCursor() {
+      cursorTimer = undefined;
+      if (!pendingCursor || !isCurrentConnection(attempt)) return;
+      const cursor = pendingCursor;
+      pendingCursor = undefined;
+      cursorTimer = setTimeout(flushCursor, CURSOR_INTERVAL);
+      socket.volatile.emit("board.presence.cursor", { boardId, ...cursor });
+    }
+
+    socket.on("board.presence.joined", handleJoined);
+    socket.on("board.presence.left", handleLeft);
+    socket.on("board.presence.cursor", handleCursor);
+
+    return {
+      notify,
+      sendCursor({ x, y }: CursorPosition) {
+        pendingCursor = { x, y };
+        if (cursorTimer === undefined) flushCursor();
+      },
+      dispose() {
+        socket.off("board.presence.joined", handleJoined);
+        socket.off("board.presence.left", handleLeft);
+        socket.off("board.presence.cursor", handleCursor);
+        clearTimeout(cursorTimer);
+        pendingCursor = undefined;
+        if (participants.size === 0) return;
+        participants.clear();
+        notify();
+      },
+    };
+  }
+
   socket.on("connect", () => {
     if (!canConnect()) {
       disconnect();
@@ -192,7 +279,9 @@ export function createTransport(options: TransportOptions) {
       joined = true;
       refreshedBeforeJoin = false;
       rejoinDelay = REJOIN_DELAY;
+      presence = joinPresence(attempt, boardId, parsed.data.participants);
       options.onMessage({ event: "snapshot", role: parsed.data.role, data: parsed.data.snapshot });
+      if (isCurrentConnection(attempt)) presence?.notify();
     });
   });
   socket.on("connect_error", (error) => {
@@ -287,6 +376,9 @@ export function createTransport(options: TransportOptions) {
     connect,
     isOpen,
     send,
+    sendCursor(cursor: CursorPosition) {
+      presence?.sendCursor(cursor);
+    },
     dispose() {
       stopped = true;
       unsubscribe();
