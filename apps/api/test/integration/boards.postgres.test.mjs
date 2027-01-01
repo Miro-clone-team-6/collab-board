@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { test } from "node:test";
-import { setTimeout as delay } from "node:timers/promises";
 import { BoardCardSchema } from "@packages/contracts";
 import { io } from "socket.io-client";
 import { PrismaClient } from "../../dist/generated/prisma/client.js";
@@ -12,6 +11,7 @@ import { BoardsRepository } from "../../dist/modules/boards/boards.repository.js
 import { BoardsService } from "../../dist/modules/boards/boards.service.js";
 import { createPrismaAdapter } from "../../dist/prisma/prisma.adapter.js";
 import { startBoardsApp } from "../boards-app.mjs";
+import { backendPid, fixture, trackTransaction, waitForLock } from "./board-fixtures.mjs";
 import { startPostgres } from "./postgres.mjs";
 
 const missing = { code: "BOARD_NOT_FOUND" };
@@ -23,66 +23,6 @@ function service(client) {
     new BoardAccessService(),
     new BoardAccessChanges(),
   );
-}
-
-async function fixture(db) {
-  const [owner, editor, viewer, stranger] = await Promise.all(
-    ["owner", "editor", "viewer", "stranger"].map(async (name) => {
-      const user = await db.user.create({
-        data: { name, email: `${randomUUID()}@example.org`, passwordHash: "unused" },
-      });
-      return user.id;
-    }),
-  );
-  const { id } = await db.board.create({
-    data: {
-      ownerId: owner,
-      title: "Initial",
-      members: {
-        create: [
-          { userId: editor, role: "editor" },
-          { userId: viewer, role: "viewer" },
-        ],
-      },
-    },
-  });
-  return { owner, editor, viewer, stranger, id };
-}
-
-async function backendPid(tx) {
-  const [row] = await tx.$queryRaw`SELECT pg_backend_pid() AS pid`;
-  return row.pid;
-}
-
-// Сохраняем PID именно той транзакции, которую открывает репозиторий.
-function trackTransaction(db) {
-  let pid;
-  return {
-    get pid() {
-      return pid;
-    },
-    client: {
-      $transaction: (callback, options) =>
-        db.$transaction(async (tx) => {
-          pid = await backendPid(tx);
-          return callback(tx);
-        }, options),
-    },
-  };
-}
-
-async function waitForLock(db, blockerPid, waiter) {
-  const deadline = Date.now() + 1500;
-  while (Date.now() < deadline) {
-    if (waiter.pid !== undefined) {
-      const [row] = await db.$queryRaw`
-        SELECT ${blockerPid}::int = ANY(pg_blocking_pids(${waiter.pid}::int)) AS blocked
-      `;
-      if (row.blocked) return;
-    }
-    await delay(10);
-  }
-  assert.fail(`PostgreSQL did not observe transaction ${waiter.pid} blocked by ${blockerPid}`);
 }
 
 test("board operations on PostgreSQL", async (t) => {

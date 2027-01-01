@@ -7,10 +7,16 @@ import { BoardSyncService } from "./board-sync.service.js";
 import { BoardsController } from "./boards.controller.js";
 import { BoardsRepository } from "./boards.repository.js";
 import { BoardsService } from "./boards.service.js";
+import { InvitesController } from "./invites.controller.js";
+import { InvitesRepository } from "./invites.repository.js";
+import { InvitesService } from "./invites.service.js";
+import { MembersController } from "./members.controller.js";
+import { MembersRepository } from "./members.repository.js";
+import { MembersService } from "./members.service.js";
 
 @Module({
   imports: [AuthModule],
-  controllers: [BoardsController],
+  controllers: [BoardsController, InvitesController, MembersController],
   providers: [
     BoardAccessChanges,
     BoardSyncGateway,
@@ -18,6 +24,10 @@ import { BoardsService } from "./boards.service.js";
     BoardAccessService,
     BoardsRepository,
     BoardsService,
+    InvitesRepository,
+    InvitesService,
+    MembersRepository,
+    MembersService,
   ],
 })
 export class BoardsModule {}

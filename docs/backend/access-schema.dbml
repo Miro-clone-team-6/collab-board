@@ -53,6 +53,7 @@ Table board_members {
   board_id   uuid       [not null]
   user_id    uuid       [not null]
   role       board_role [not null, note: 'точечный грант на одну доску']
+  version    uuid       [not null, default: `gen_random_uuid()`, note: 'меняется вместе с ролью']
   invite_id  uuid       [note: 'из какой ссылки пришёл доступ. NULL = выдан вручную']
   created_at timestamp  [not null, default: `now()`]
 

@@ -1,6 +1,7 @@
 import "reflect-metadata";
 import { JwtService } from "@nestjs/jwt";
 import { Test } from "@nestjs/testing";
+import { ThrottlerGuard } from "@nestjs/throttler";
 import { AppModule } from "../dist/app.module.js";
 import { authConfig, readAuthConfig } from "../dist/config/auth.config.js";
 import { databaseConfig } from "../dist/config/database.config.js";
@@ -9,8 +10,8 @@ import { configureApp } from "../dist/configure-app.js";
 import { PrismaService } from "../dist/prisma/prisma.service.js";
 import { TEST_SECRET } from "./auth-app.mjs";
 
-export async function startBoardsApp(t, prisma) {
-  const module = await Test.createTestingModule({ imports: [AppModule] })
+export async function startBoardsApp(t, prisma, { rateLimit = false } = {}) {
+  const builder = Test.createTestingModule({ imports: [AppModule] })
     .overrideProvider(authConfig.KEY)
     .useValue(readAuthConfig({ JWT_ACCESS_SECRET: TEST_SECRET }))
     .overrideProvider(httpConfig.KEY)
@@ -18,8 +19,10 @@ export async function startBoardsApp(t, prisma) {
     .overrideProvider(databaseConfig.KEY)
     .useValue({ url: "postgresql://localhost/unused" })
     .overrideProvider(PrismaService)
-    .useValue(prisma)
-    .compile();
+    .useValue(prisma);
+  // Интеграционные тесты делают десятки принятий подряд, поэтому лимит включается отдельно.
+  if (!rateLimit) builder.overrideGuard(ThrottlerGuard).useValue({ canActivate: () => true });
+  const module = await builder.compile();
   const app = module.createNestApplication();
   t.after(() => app.close());
   configureApp(app);

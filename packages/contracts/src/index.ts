@@ -7,6 +7,9 @@ export {
   ErrorCodeSchema,
   INVALID_CREDENTIALS,
   INVALID_REFRESH_SESSION,
+  INVITE_NOT_FOUND,
+  MEMBER_CONFLICT,
+  MEMBER_NOT_FOUND,
 } from "./auth/error-code";
 export {
   type HttpErrorBody,
@@ -76,5 +79,33 @@ export {
 export { type BoardParams, BoardParamsSchema } from "./boards/board-params";
 export { BoardTitleSchema } from "./boards/board-title";
 export { type CreateBoardRequest, CreateBoardRequestSchema } from "./boards/create-board";
+export {
+  type AcceptBoardInviteRequest,
+  AcceptBoardInviteRequestSchema,
+  type BoardInvite,
+  type BoardInviteListResponse,
+  BoardInviteListResponseSchema,
+  type BoardInviteParams,
+  BoardInviteParamsSchema,
+  type BoardInviteRole,
+  BoardInviteRoleSchema,
+  BoardInviteSchema,
+  type BoardInviteStatus,
+  BoardInviteStatusSchema,
+  type CreateBoardInviteRequest,
+  CreateBoardInviteRequestSchema,
+  type CreatedBoardInvite,
+  CreatedBoardInviteSchema,
+} from "./boards/invite";
+export {
+  type BoardMember,
+  type BoardMemberListResponse,
+  BoardMemberListResponseSchema,
+  type BoardMemberParams,
+  BoardMemberParamsSchema,
+  BoardMemberSchema,
+  type UpdateBoardMemberRequest,
+  UpdateBoardMemberRequestSchema,
+} from "./boards/member";
 export { type RenameBoardRequest, RenameBoardRequestSchema } from "./boards/rename-board";
 export { type HealthResponse, HealthResponseSchema } from "./health/health-response";
