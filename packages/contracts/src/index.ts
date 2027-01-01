@@ -8,6 +8,7 @@ export {
   INVALID_CREDENTIALS,
   INVALID_REFRESH_SESSION,
   INVITE_NOT_FOUND,
+  MEMBER_CONFLICT,
   MEMBER_NOT_FOUND,
 } from "./auth/error-code";
 export {

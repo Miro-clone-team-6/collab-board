@@ -8,7 +8,7 @@ const list = `/api/v1/boards/${randomUUID()}/members`;
 const item = `${list}/${randomUUID()}`;
 const routes = [
   ["GET", list],
-  ["PATCH", item, { role: "viewer" }],
+  ["PATCH", item, { role: "viewer", version: randomUUID() }],
   ["DELETE", item],
 ];
 
@@ -39,7 +39,7 @@ test("board members HTTP boundary", async (t) => {
       ["PATCH", `${list}/me`, "userId"],
       ["DELETE", `${list}/me`, "userId"],
     ]) {
-      const body = method === "PATCH" ? { role: "viewer" } : undefined;
+      const body = method === "PATCH" ? { role: "viewer", version: randomUUID() } : undefined;
       const response = await request(method, url, { userId, body });
       assert.equal(response.status, 400, `${method} ${url}`);
       assert.equal(response.body.errors[0].path[0], field);
@@ -47,7 +47,14 @@ test("board members HTTP boundary", async (t) => {
   });
 
   await t.test("invalid or unexpected body fields return 400", async () => {
-    for (const body of [{}, { role: "owner" }, { role: "viewer", userId }]) {
+    const version = randomUUID();
+    for (const body of [
+      {},
+      { role: "viewer" },
+      { role: "viewer", version: "1" },
+      { role: "owner", version },
+      { role: "viewer", version, userId },
+    ]) {
       const response = await request("PATCH", item, { userId, body });
       assert.equal(response.status, 400, JSON.stringify(body));
     }
@@ -68,7 +75,7 @@ test("board members HTTP boundary", async (t) => {
     assert.ok(remove.responses[204]);
     for (const [operation, statuses] of [
       [members, [400, 401, 404]],
-      [patch, [400, 401, 403, 404, 503]],
+      [patch, [400, 401, 403, 404, 409, 503]],
       [remove, [400, 401, 403, 404, 503]],
     ]) {
       assert.deepEqual(operation.security, [{ bearer: [] }]);

@@ -8,6 +8,7 @@ export const BOARD_FORBIDDEN = "BOARD_FORBIDDEN";
 export const BOARD_BUSY = "BOARD_BUSY";
 export const INVITE_NOT_FOUND = "INVITE_NOT_FOUND";
 export const MEMBER_NOT_FOUND = "MEMBER_NOT_FOUND";
+export const MEMBER_CONFLICT = "MEMBER_CONFLICT";
 
 export const ErrorCodeSchema = z.enum([
   EMAIL_ALREADY_TAKEN,
@@ -18,6 +19,7 @@ export const ErrorCodeSchema = z.enum([
   BOARD_BUSY,
   INVITE_NOT_FOUND,
   MEMBER_NOT_FOUND,
+  MEMBER_CONFLICT,
 ]);
 
 export type ErrorCode = z.infer<typeof ErrorCodeSchema>;

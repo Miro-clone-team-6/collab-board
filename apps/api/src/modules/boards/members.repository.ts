@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { Injectable } from "@nestjs/common";
 import type { BoardInviteRole } from "@packages/contracts";
 import { PrismaService } from "../../prisma/prisma.service.js";
@@ -6,11 +7,17 @@ import { boardWriteTransaction, lockBoardAccess } from "./board-transaction.js";
 import { MemberNotFoundError } from "./errors/member-not-found.error.js";
 
 const profileFields = { name: true, avatarUrl: true } as const;
-const memberFields = { userId: true, role: true, user: { select: profileFields } } as const;
+const memberFields = {
+  userId: true,
+  role: true,
+  version: true,
+  user: { select: profileFields },
+} as const;
 
 export type StoredMember = {
   userId: string;
   role: BoardInviteRole;
+  version: string;
   user: { name: string; avatarUrl: string | null };
 };
 
@@ -58,7 +65,11 @@ export class MembersRepository {
         const write = decide(member);
         if (write === "keep") return member;
         const result = write
-          ? await tx.boardMember.update({ where, data: write, select: memberFields })
+          ? await tx.boardMember.update({
+              where,
+              data: { ...write, version: randomUUID() },
+              select: memberFields,
+            })
           : await tx.boardMember.delete({ where, select: memberFields });
         written = true;
         return result;

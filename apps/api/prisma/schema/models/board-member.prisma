@@ -2,6 +2,8 @@ model BoardMember {
   boardId   String
   userId    String
   role      BoardRole
+  // Меняется при каждой смене роли: по ней отклоняется устаревшая команда.
+  version   String    @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   inviteId  String?
   createdAt DateTime  @default(now())
 

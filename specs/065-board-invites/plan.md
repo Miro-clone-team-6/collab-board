@@ -6,7 +6,7 @@
 
 ## Краткое описание
 
-Семь эндпоинтов в модуле `boards`: ссылки-приглашения, их принятие и управление участниками. Права проверяет `BoardAccessService`, записи сериализуются замком строки доски, открытые соединения отключаются через `BoardAccessChanges`. Схема БД и зависимости не меняются.
+Семь эндпоинтов в модуле `boards`: ссылки-приглашения, их принятие и управление участниками. Права проверяет `BoardAccessService`, записи сериализуются замком строки доски, открытые соединения отключаются через `BoardAccessChanges`. В схему добавляется колонка `board_members.version`, зависимости не меняются.
 
 ## Технический контекст
 
@@ -14,7 +14,7 @@
 
 **Основные зависимости**: NestJS, Prisma, Zod (`nestjs-zod`), Socket.IO; новых нет
 
-**Хранилище данных**: PostgreSQL; миграций нет
+**Хранилище данных**: PostgreSQL; одна миграция (`board_members.version`)
 
 **Тестирование**: `node:test`; PostgreSQL в отдельном контейнере; `socket.io-client`
 
@@ -34,7 +34,7 @@
 | --- | --- | --- |
 | I. Границы и контракты | Zod-схемы в `packages/contracts`, DTO и Swagger выводятся из них | Пройден |
 | II. Frontend | Фронт не меняется | Не применим |
-| III. Backend и доступ | Глобальные guards; права на HTTP и WebSocket; репозитории; миграций нет. Приглашение участвует только в accept, дальше доступ на всех путях определяет участие | Пройден |
+| III. Backend и доступ | Глобальные guards; права на HTTP и WebSocket; репозитории; изменение схемы идет SQL-миграцией. Приглашение участвует только в accept, дальше доступ на всех путях определяет участие | Пройден |
 | IV. Realtime | Инвалидация сокетов локальна для процесса | **Отклонение**, см. ниже |
 | V. Фоновые задачи и ИИ | Тяжелых операций нет | Не применим |
 | VI. Тестирование | Test-first, настоящая PostgreSQL, английские названия тестов | Пройден |
@@ -64,12 +64,12 @@ specs/065-board-invites/
 packages/contracts/
 ├── src/boards/invite.ts                    # новый
 ├── src/boards/member.ts                    # новый
-├── src/auth/error-code.ts                  # +2 кода
+├── src/auth/error-code.ts                  # +3 кода
 ├── src/index.ts                            # экспорты
 └── test/invites.test.mjs, members.test.mjs # тесты схем
 
 apps/api/src/
-├── errors/application-error-statuses.ts    # +2 статуса
+├── errors/application-error-statuses.ts    # +3 статуса
 └── modules/boards/
     ├── board-transaction.ts                # новый: замок доски, таймауты (из boards.repository.ts)
     ├── boards.repository.ts                # использует board-transaction.ts
@@ -83,7 +83,7 @@ apps/api/src/
     ├── members.service.ts                  # новый
     ├── members.repository.ts               # новый
     ├── dto/                                # DTO из контрактов
-    └── errors/                             # invite-not-found, member-not-found
+    └── errors/                             # invite-not-found, member-not-found, member-conflict
 
 apps/api/
 ├── package.json                            # test:boards:postgres берет все *.postgres.test.mjs
@@ -117,7 +117,7 @@ docs/backend/board-access.md                # права, отзыв досту�
 
 ### Смена роли и удаление участника
 
-`beginChange(boardId, userId)` перед записью, `finishChange` после транзакции; при неподтвержденном COMMIT соединения тоже отключаются.
+Смена роли сначала сверяет `version` участника (R10). `beginChange(boardId, userId)` перед записью, `finishChange` после транзакции; при неподтвержденном COMMIT соединения тоже отключаются.
 
 ## Порядок реализации (test-first)
 

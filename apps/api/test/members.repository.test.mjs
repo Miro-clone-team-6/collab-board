@@ -7,8 +7,9 @@ import { startBoardsApp } from "./boards-app.mjs";
 const owner = randomUUID();
 const member = randomUUID();
 const boardId = randomUUID();
+const version = randomUUID();
 const url = `/api/v1/boards/${boardId}/members/${member}`;
-const stored = { userId: member, role: "editor", user: { name: "M", avatarUrl: null } };
+const stored = { userId: member, role: "editor", version, user: { name: "M", avatarUrl: null } };
 
 // Клиент, у которого транзакция падает на COMMIT или до записи.
 function failingPrisma(failure) {
@@ -37,7 +38,7 @@ for (const [failure, expected] of [
   ["on commit", [[boardId, member]]],
   ["before write", []],
 ]) {
-  for (const [method, body] of [["PATCH", { role: "viewer" }], ["DELETE"]]) {
+  for (const [method, body] of [["PATCH", { role: "viewer", version }], ["DELETE"]]) {
     test(`${method} failing ${failure} disconnects the member only if the write may exist`, async (t) => {
       const { app, request } = await startBoardsApp(t, failingPrisma(failure));
       const changes = app.get(BoardAccessChanges);

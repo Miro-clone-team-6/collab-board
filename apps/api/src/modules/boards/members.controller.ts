@@ -12,6 +12,7 @@ import {
 import {
   ApiBadRequestResponse,
   ApiBearerAuth,
+  ApiConflictResponse,
   ApiForbiddenResponse,
   ApiNoContentResponse,
   ApiNotFoundResponse,
@@ -70,6 +71,9 @@ export class MembersController {
   @ApiBadRequestResponse({ description: "Invalid UUID or request body" })
   @ApiForbiddenResponse(notOwner)
   @ApiNotFoundResponse(notFound)
+  @ApiConflictResponse({
+    description: "MEMBER_CONFLICT — role changed since `version` was read, reload the members",
+  })
   @ApiServiceUnavailableResponse(busy)
   @ZodSerializerDto(BoardMemberDto)
   update(

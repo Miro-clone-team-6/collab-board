@@ -33,8 +33,8 @@ const element = {
   isDeleted: false,
 };
 
-const setRole = (request, board, userId, role, by = board.owner) =>
-  request("PATCH", memberPath(board.id, userId), { userId: by, body: { role } });
+const patchRole = (request, board, userId, role, version, by = board.owner) =>
+  request("PATCH", memberPath(board.id, userId), { userId: by, body: { role, version } });
 const remove = (request, board, userId, by = board.owner) =>
   request("DELETE", memberPath(board.id, userId), { userId: by });
 
@@ -69,6 +69,12 @@ test("board members on PostgreSQL", async (t) => {
   const roleOf = async (board, userId) =>
     (await db.boardMember.findUnique({ where: { boardId_userId: { boardId: board.id, userId } } }))
       ?.role ?? null;
+  const versionOf = async (board, userId) =>
+    (await db.boardMember.findUnique({ where: { boardId_userId: { boardId: board.id, userId } } }))
+      ?.version ?? randomUUID();
+  // Команда по свежему списку участников: с актуальной версией.
+  const setRole = async (request, board, userId, role, by = board.owner) =>
+    patchRole(request, board, userId, role, await versionOf(board, userId), by);
   async function seedInvite(board, role) {
     const token = randomBytes(32).toString("base64url");
     await db.boardInvite.create({
@@ -96,10 +102,17 @@ test("board members on PostgreSQL", async (t) => {
           data: { createdAt: new Date(createdAt) },
         });
       }
+      const member = async (userId, name, avatarUrl, role) => ({
+        userId,
+        name,
+        avatarUrl,
+        role,
+        version: await versionOf(board, userId),
+      });
       const expected = [
-        { userId: board.owner, name: "owner", avatarUrl: null, role: "owner" },
-        { userId: board.viewer, name: "viewer", avatarUrl: "/v.png", role: "viewer" },
-        { userId: board.editor, name: "editor", avatarUrl: null, role: "editor" },
+        { userId: board.owner, name: "owner", avatarUrl: null, role: "owner", version: null },
+        await member(board.viewer, "viewer", "/v.png", "viewer"),
+        await member(board.editor, "editor", null, "editor"),
       ];
       for (const userId of [board.owner, board.editor, board.viewer]) {
         const response = await request("GET", membersPath(board.id), { userId });
@@ -139,6 +152,7 @@ test("board members on PostgreSQL", async (t) => {
         name: "editor",
         avatarUrl: null,
         role: "viewer",
+        version: await versionOf(board, board.editor),
       });
       assert.equal(await roleOf(board, board.editor), "viewer");
       assert.equal((await remove(request, board, board.editor)).status, 204);
@@ -153,6 +167,46 @@ test("board members on PostgreSQL", async (t) => {
       }
       assert.equal(await roleOf(board, board.stranger), null);
       assert.deepEqual(await db.board.findUniqueOrThrow({ where: { id: board.id } }), before);
+    });
+
+    await t.test("a repeated command cannot undo a later demotion", async () => {
+      const board = await fixture(db);
+      const version = await versionOf(board, board.viewer);
+      const promote = () => patchRole(request, board, board.viewer, "editor", version);
+      // Ответ на первый запрос клиент не получил, владелец тем временем понизил участника.
+      assert.equal((await promote()).status, 200);
+      assert.equal((await setRole(request, board, board.viewer, "viewer")).status, 200);
+
+      const retry = await promote();
+      assert.equal(retry.status, 409);
+      assert.equal(retry.body.error, "MEMBER_CONFLICT");
+      assert.equal(await roleOf(board, board.viewer), "viewer");
+      assert.equal((await setRole(request, board, board.viewer, "editor")).status, 200);
+    });
+
+    await t.test("a repeated command that changes nothing succeeds", async () => {
+      const board = await fixture(db);
+      const version = await versionOf(board, board.viewer);
+      const first = await patchRole(request, board, board.viewer, "editor", version);
+      const retry = await patchRole(request, board, board.viewer, "editor", version);
+      assert.deepEqual([first.status, retry.status], [200, 200]);
+      assert.deepEqual(retry.body, first.body);
+    });
+
+    await t.test("a command from before removal does not apply after rejoining", async () => {
+      const board = await fixture(db);
+      const version = await versionOf(board, board.editor);
+      const token = await seedInvite(board, "viewer");
+      assert.equal((await remove(request, board, board.editor)).status, 204);
+      const accepted = await request("POST", "/api/v1/invites/accept", {
+        userId: board.editor,
+        body: { token },
+      });
+      assert.equal(accepted.status, 200);
+
+      const stale = await patchRole(request, board, board.editor, "editor", version);
+      assert.equal(stale.status, 409);
+      assert.equal(await roleOf(board, board.editor), "viewer");
     });
 
     await t.test("only the owner manages members and the owner cannot be changed", async () => {
@@ -243,11 +297,11 @@ test("board members on PostgreSQL", async (t) => {
       request("POST", "/api/v1/invites/accept", { userId: board.editor, body: { token } });
     const statuses = (responses) => responses.map((response) => response.status);
 
-    await t.test("the last of two concurrent role changes wins", async (t) => {
+    await t.test("the second of two role changes from one version conflicts", async (t) => {
       const board = await fixture(db);
       const responses = await inOrder(t, board, change(board, "viewer"), change(board, "editor"));
-      assert.deepEqual(statuses(responses), [200, 200]);
-      assert.equal(await roleOf(board, board.editor), "editor");
+      assert.deepEqual(statuses(responses), [200, 409]);
+      assert.equal(await roleOf(board, board.editor), "viewer");
     });
 
     await t.test("a role change queued after removal does not restore the member", async (t) => {

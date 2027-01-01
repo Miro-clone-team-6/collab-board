@@ -9,14 +9,16 @@ import { type BoardAccessData, BoardAccessService } from "./board-access.service
 import { BoardAccessChanges } from "./board-access-changes.js";
 import { BoardForbiddenError } from "./errors/board-forbidden.error.js";
 import { BoardNotFoundError } from "./errors/board-not-found.error.js";
+import { MemberConflictError } from "./errors/member-conflict.error.js";
 import { MembersRepository, type StoredMember } from "./members.repository.js";
 
 function toMember(
   userId: string,
   profile: { name: string; avatarUrl: string | null },
   role: BoardAccessRole,
+  version: string | null,
 ): BoardMember {
-  return { userId, name: profile.name, avatarUrl: profile.avatarUrl, role };
+  return { userId, name: profile.name, avatarUrl: profile.avatarUrl, role, version };
 }
 
 @Injectable()
@@ -32,8 +34,10 @@ export class MembersService {
     if (!board) throw new BoardNotFoundError();
     this.access.requireAccess(board, userId, "read");
     return [
-      toMember(board.ownerId, board.owner, "owner"),
-      ...board.members.map((member) => toMember(member.userId, member.user, member.role)),
+      toMember(board.ownerId, board.owner, "owner", null),
+      ...board.members.map((member) =>
+        toMember(member.userId, member.user, member.role, member.version),
+      ),
     ];
   }
 
@@ -43,10 +47,14 @@ export class MembersService {
     memberId: string,
     input: UpdateBoardMemberRequest,
   ): Promise<BoardMember> {
-    const member = await this.change(userId, boardId, memberId, (current) =>
-      current.role === input.role ? "keep" : { role: input.role },
-    );
-    return toMember(member.userId, member.user, member.role);
+    const member = await this.change(userId, boardId, memberId, (current) => {
+      // Повтор, который ничего не меняет, успешен и с прежней версией.
+      if (current.role === input.role) return "keep";
+      // Роль успели сменить: команда устарела и не должна отменять это решение.
+      if (current.version !== input.version) throw new MemberConflictError();
+      return { role: input.role };
+    });
+    return toMember(member.userId, member.user, member.role, member.version);
   }
 
   async remove(userId: string, boardId: string, memberId: string): Promise<void> {

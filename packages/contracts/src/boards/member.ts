@@ -7,12 +7,16 @@ export const BoardMemberSchema = z.object({
   name: z.string(),
   avatarUrl: z.string().nullable(),
   role: BoardAccessRoleSchema,
+  // У владельца нет записи об участии, его роль не меняется.
+  version: z.uuid().nullable(),
 });
 
 export const BoardMemberListResponseSchema = z.array(BoardMemberSchema);
 
 export const UpdateBoardMemberRequestSchema = z.strictObject({
   role: z.enum(["editor", "viewer"]),
+  // Версия участника, которую видел отправитель.
+  version: z.uuid().toLowerCase(),
 });
 
 export const BoardMemberParamsSchema = z.strictObject({
